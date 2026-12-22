@@ -1,0 +1,106 @@
+// ti_repl.ti — Interactive Titanium REPL (pure Titanium, zero Python)
+// Evaluates expressions and statements live on the Titanium Engine (.tib bytecode VM).
+// Commands: :help, :ir, :clear, :quit
+
+fn find_engine() -> str {
+    let ev = env_get("TI_ENGINE_BIN", "")
+    if len(ev) > 0 and fs_exists(ev) { return ev }
+    if fs_exists("./bin/ti-ir") { return "./bin/ti-ir" }
+    if fs_exists("./ti-ir") { return "./ti-ir" }
+    return "ti-ir"
+}
+
+fn trim_nl(s: str) -> str {
+    let mut n = len(s)
+    while n > 0 and (char_at(s, n - 1) == 10 or char_at(s, n - 1) == 13) {
+        n -= 1
+    }
+    return substr(s, 0, n)
+}
+
+fn is_stmt_line(line: str) -> bool {
+    if len(line) >= 4 and substr(line, 0, 4) == "let " { return true }
+    if len(line) >= 6 and substr(line, 0, 6) == "const " { return true }
+    if len(line) >= 3 and substr(line, 0, 3) == "fn " { return true }
+    if len(line) >= 6 and substr(line, 0, 6) == "print(" { return true }
+    if len(line) >= 3 and substr(line, 0, 3) == "if " { return true }
+    if len(line) >= 6 and substr(line, 0, 6) == "while " { return true }
+    if len(line) >= 4 and substr(line, 0, 4) == "for " { return true }
+    return false
+}
+
+fn run_repl() {
+    let engine = find_engine()
+    let tmp_dir = env_get("TMPDIR", "/tmp")
+    let tmp_file = tmp_dir + "/ti_repl_session.ti"
+    let mut history = ""
+    let mut running = true
+    print("Titanium REPL  (:help for commands, :quit to exit)")
+    while running {
+        let raw = input_line("ti> ")
+        let line = trim_nl(raw)
+        if len(raw) == 0 or line == ":quit" or line == ":q" or line == "exit" {
+            running = false
+        } else if line == ":help" or line == ":h" {
+            print("Commands: :help  :ir  :clear  :quit")
+        } else if line == ":clear" {
+            history = ""
+            print("(session cleared)")
+        } else if line == ":ir" {
+            if len(history) == 0 {
+                print("(empty session)")
+            } else {
+                fs_write(tmp_file, history)
+                shell("'" + engine + "' '" + tmp_file + "'")
+            }
+        } else if len(line) > 0 {
+            if is_stmt_line(line) {
+                let next_hist = history + line + chr(10)
+                fs_write(tmp_file, next_hist)
+                let rc = shell("'" + engine + "' '" + tmp_file + "' --run > /tmp/ti_repl_out.txt 2>&1")
+                let out = fs_read(tmp_dir + "/ti_repl_out.txt")
+                if rc == 0 {
+                    history = next_hist
+                }
+                if len(out) > 0 {
+                    // Skip IR header lines in REPL output; show VM output only
+                    let mut i = 0
+                    let mut st = 0
+                    let mut in_vm = false
+                    while i <= len(out) {
+                        if i == len(out) or char_at(out, i) == 10 {
+                            let ln = substr(out, st, i - st)
+                            st = i + 1
+                            if ln == "--- IR VM Output ---" { in_vm = true }
+                            else if in_vm and len(ln) > 0 { print(ln) }
+                            else if not in_vm and len(ln) >= 6 and substr(ln, 0, 6) == "error[" { print(ln) }
+                        }
+                        i += 1
+                    }
+                }
+            } else {
+                let probe = history + "print(" + line + ")" + chr(10)
+                fs_write(tmp_file, probe)
+                shell("'" + engine + "' '" + tmp_file + "' --run > /tmp/ti_repl_out.txt 2>&1")
+                let out = fs_read(tmp_dir + "/ti_repl_out.txt")
+                let mut i = 0
+                let mut st = 0
+                let mut in_vm = false
+                while i <= len(out) {
+                    if i == len(out) or char_at(out, i) == 10 {
+                        let ln = substr(out, st, i - st)
+                        st = i + 1
+                        if ln == "--- IR VM Output ---" { in_vm = true }
+                        else if in_vm and len(ln) > 0 { print(ln) }
+                        else if not in_vm and len(ln) >= 6 and substr(ln, 0, 6) == "error[" { print(ln) }
+                    }
+                    i += 1
+                }
+            }
+        }
+    }
+    if fs_exists(tmp_file) { fs_remove(tmp_file) }
+    if fs_exists(tmp_dir + "/ti_repl_out.txt") { fs_remove(tmp_dir + "/ti_repl_out.txt") }
+}
+
+run_repl()

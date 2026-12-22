@@ -1,0 +1,215 @@
+// ti_cli.ti — Unified Titanium CLI Driver & Native Cross-Compiler (pure Titanium, zero Python)
+// Ties together the Titanium Engine (.tib bytecode VM), self-hosted compiler, direct ELF64
+// cross-compilers (x86_64 & arm64), LSP server, and package manager.
+//
+// Usage:
+//   ti-cli run <file.ti|file.tib> [args...]                Run directly on the Titanium Engine
+//   ti-cli emit-tib <file.ti> -o <out.tib>                 Compile & optimize to .tib bytecode
+//   ti-cli info <file.tib>                                 Inspect .tib bytecode metadata
+//   ti-cli ir <file.ti> [--no-opt]                         Dump 3-address Titanium IR
+//   ti-cli build <file.ti> -o <out>                        Compile native binary via titanium.ti
+//   ti-cli build --target x86_64|arm64 <file.ti> -o <out>  Direct ELF64 cross-compile (zero gcc)
+//   ti-cli check <file.ti>                                 Static checks via titanium.ti
+//   ti-cli fmt <file.ti> [--stdout]                        Format Titanium source via titanium.ti
+//   ti-cli lsp [--check <file.ti>]                         Start JSON-RPC LSP server
+//   ti-cli pkg <init|info|check> [args...]                 Manage titanium.toml packages
+//   ti-cli help                                            Show this help message
+
+fn ends_with(s: str, suf: str) -> bool {
+    let sn = len(s)
+    let fn_len = len(suf)
+    if sn < fn_len { return false }
+    return substr(s, sn - fn_len, fn_len) == suf
+}
+
+fn find_bin(env_key: str, local_name: str, fallback: str) -> str {
+    let ev = env_get(env_key, "")
+    if len(ev) > 0 and fs_exists(ev) { return ev }
+    if fs_exists("./bin/" + local_name) { return "./bin/" + local_name }
+    if fs_exists("./" + local_name) { return "./" + local_name }
+    if fs_exists("/tmp/" + local_name) { return "/tmp/" + local_name }
+    return fallback
+}
+
+fn sh_quote(s: str) -> str {
+    let mut out = "'"
+    let mut i = 0
+    while i < len(s) {
+        let c = char_at(s, i)
+        if c == 39 { out = out + "'\\''" }
+        else { out = out + chr(c) }
+        i += 1
+    }
+    return out + "'"
+}
+
+fn print_help() {
+    print("Titanium Toolchain")
+    print("Usage:")
+    print("  titanium run <file.ti|file.tib> [args...]                Run on the Titanium Engine")
+    print("  titanium emit-tib <file.ti> -o <out.tib>                 Compile to .tib bytecode")
+    print("  titanium info <file.tib>                                 Inspect .tib bytecode")
+    print("  titanium ir <file.ti> [--no-opt]                         Dump 3-address Titanium IR")
+    print("  titanium build <file.ti> -o <out>                        Build native binary")
+    print("  titanium build --target x86_64|arm64 <file.ti> -o <out>  Direct ELF64 cross-compile")
+    print("  titanium check <file.ti>                                 Run static checks")
+    print("  titanium fmt <file.ti> [--stdout]                        Format source file")
+    print("  titanium lsp [--check <file.ti>]                         Start JSON-RPC LSP server")
+    print("  titanium pkg <init|info|check> [args...]                 Manage titanium.toml packages")
+    print("  titanium cap <file.ti> [--allow ...|--manifest ...]      Audit fs/net/shell/env effects")
+    print("  titanium test [file.ti]                                  Run test suite on Engine")
+    print("  titanium help                                            Show this help")
+}
+
+if args_len() < 2 {
+    print_help()
+} else {
+    let cmd = args_get(1)
+    let engine = find_bin("TI_ENGINE_BIN", "ti-ir", "ti-ir")
+    let compiler = find_bin("TI_COMPILER_BIN", "titanium", "titanium")
+    let elf_x64 = find_bin("TI_ELF_BIN", "ti-elf", "ti-elf")
+    let elf_arm64 = find_bin("TI_ARM64_ELF_BIN", "ti-arm64-elf", "ti-arm64-elf")
+    let lsp_bin = find_bin("TI_LSP_BIN", "ti-lsp", "ti-lsp")
+    let pkg_bin = find_bin("TI_PKG_BIN", "ti-pkg", "ti-pkg")
+    let cap_bin = find_bin("TI_CAP_BIN", "ti-cap", "ti-cap")
+
+    if cmd == "help" or cmd == "--help" or cmd == "-h" {
+        print_help()
+    } else if cmd == "run" and args_len() >= 3 {
+        let target = args_get(2)
+        if ends_with(target, ".tib") {
+            let mut sh_cmd = sh_quote(engine) + " run " + sh_quote(target)
+            let mut ai = 3
+            while ai < args_len() {
+                sh_cmd = sh_cmd + " " + sh_quote(args_get(ai))
+                ai += 1
+            }
+            let rc = shell(sh_cmd)
+            if rc != 0 { print("titanium run failed (exit " + int_to_str(rc) + ")") }
+        } else {
+            let tmp_tib = env_get("TMPDIR", "/tmp") + "/ti_run_cache.tib"
+            let c_rc = shell(sh_quote(engine) + " " + sh_quote(target) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
+            if c_rc == 0 and fs_exists(tmp_tib) {
+                let mut sh_cmd = sh_quote(engine) + " run " + sh_quote(tmp_tib)
+                let mut ai = 3
+                while ai < args_len() {
+                    sh_cmd = sh_cmd + " " + sh_quote(args_get(ai))
+                    ai += 1
+                }
+                let rc = shell(sh_cmd)
+                fs_remove(tmp_tib)
+                if rc != 0 { print("titanium run failed (exit " + int_to_str(rc) + ")") }
+            } else {
+                print("titanium run failed to compile '" + target + "'")
+            }
+        }
+    } else if cmd == "emit-tib" and args_len() >= 3 {
+        let src = args_get(2)
+        let mut out_p = src + ".tib"
+        let mut ai = 3
+        while ai < args_len() {
+            if args_get(ai) == "-o" and ai + 1 < args_len() {
+                ai += 1
+                out_p = args_get(ai)
+            }
+            ai += 1
+        }
+        let rc = shell(sh_quote(engine) + " " + sh_quote(src) + " --emit-tib " + sh_quote(out_p))
+        if rc != 0 { print("titanium emit-tib failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "info" and args_len() >= 3 {
+        let rc = shell(sh_quote(engine) + " info " + sh_quote(args_get(2)))
+        if rc != 0 { print("titanium info failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "ir" and args_len() >= 3 {
+        let mut sh_cmd = sh_quote(engine) + " " + sh_quote(args_get(2))
+        if args_len() >= 4 and args_get(3) == "--no-opt" {
+            sh_cmd = sh_cmd + " --no-opt"
+        }
+        let rc = shell(sh_cmd)
+        if rc != 0 { print("titanium ir failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "build" and args_len() >= 3 {
+        let mut arch = ""
+        let mut src = ""
+        let mut out_p = ""
+        let mut ai = 2
+        while ai < args_len() {
+            let a = args_get(ai)
+            if a == "--target" and ai + 1 < args_len() {
+                ai += 1
+                arch = args_get(ai)
+            } else if a == "-o" and ai + 1 < args_len() {
+                ai += 1
+                out_p = args_get(ai)
+            } else if len(src) == 0 {
+                src = a
+            }
+            ai += 1
+        }
+        if len(arch) > 0 {
+            if len(src) == 0 or len(out_p) == 0 {
+                print("Usage: titanium build --target x86_64|arm64 <file.ti> -o <out>")
+            } else if arch == "x86_64" or arch == "amd64" {
+                let rc = shell(sh_quote(elf_x64) + " " + sh_quote(src) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium build --target x86_64 failed (exit " + int_to_str(rc) + ")") }
+            } else if arch == "arm64" or arch == "aarch64" {
+                let rc = shell(sh_quote(elf_arm64) + " " + sh_quote(src) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium build --target arm64 failed (exit " + int_to_str(rc) + ")") }
+            } else {
+                print("Unknown target '" + arch + "' (supported: x86_64, arm64)")
+            }
+        } else {
+            let mut sh_cmd = sh_quote(compiler) + " build " + sh_quote(args_get(2))
+            let mut bi = 3
+            while bi < args_len() {
+                sh_cmd = sh_cmd + " " + sh_quote(args_get(bi))
+                bi += 1
+            }
+            let rc = shell(sh_cmd)
+            if rc != 0 { print("titanium build failed (exit " + int_to_str(rc) + ")") }
+        }
+    } else if cmd == "check" and args_len() >= 3 {
+        let rc = shell(sh_quote(compiler) + " check " + sh_quote(args_get(2)))
+        if rc != 0 { print("titanium check failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "fmt" and args_len() >= 3 {
+        let mut sh_cmd = sh_quote(compiler) + " fmt " + sh_quote(args_get(2))
+        if args_len() >= 4 and args_get(3) == "--stdout" {
+            sh_cmd = sh_cmd + " --stdout"
+        }
+        let rc = shell(sh_cmd)
+        if rc != 0 { print("titanium fmt failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "lsp" {
+        let mut sh_cmd = sh_quote(lsp_bin)
+        let mut ai = 2
+        while ai < args_len() {
+            sh_cmd = sh_cmd + " " + sh_quote(args_get(ai))
+            ai += 1
+        }
+        let rc = shell(sh_cmd)
+        if rc != 0 { print("titanium lsp failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "cap" and args_len() >= 3 {
+        let mut sh_cmd = sh_quote(cap_bin)
+        let mut ai = 2
+        while ai < args_len() {
+            sh_cmd = sh_cmd + " " + sh_quote(args_get(ai))
+            ai += 1
+        }
+        let rc = shell(sh_cmd)
+        if rc != 0 { print("titanium cap failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "test" {
+        let mut tf = "run_engine_tests.ti"
+        if args_len() >= 3 { tf = args_get(2) }
+        let rc = shell(sh_quote(engine) + " " + sh_quote(tf) + " --run")
+        if rc != 0 { print("titanium test failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "pkg" {
+        let mut sh_cmd = sh_quote(pkg_bin)
+        let mut ai = 2
+        while ai < args_len() {
+            sh_cmd = sh_cmd + " " + sh_quote(args_get(ai))
+            ai += 1
+        }
+        let rc = shell(sh_cmd)
+        if rc != 0 { print("titanium pkg failed (exit " + int_to_str(rc) + ")") }
+    } else {
+        print("Unknown command: " + cmd)
+        print_help()
+    }
+}

@@ -1,0 +1,2092 @@
+// titanium.ti — Self-hosting Titanium compiler written in Titanium
+// Front-end: line-tracked lexer, forward declarations, static mutability &
+//            undefined-variable checks, struct definitions/literals/fields,
+//            extern fn, float, for ranges, if/else if/else, while, break,
+//            continue, Vec, SVec, strings, fs I/O, and KeryDB Unix socket IPC.
+// Usage:
+//   titanium-ti <input.ti>              (prints emitted C11 to stdout)
+//   titanium-ti <input.ti> <output_exe> (builds native executable via gcc)
+
+fn is_space(c: int) -> bool {
+    return c == 32 or c == 9 or c == 10 or c == 13
+}
+
+fn is_digit(c: int) -> bool {
+    return c >= 48 and c <= 57
+}
+
+fn is_alpha(c: int) -> bool {
+    return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+}
+
+fn is_alnum(c: int) -> bool {
+    return is_alpha(c) or is_digit(c)
+}
+
+fn escape_c_str(s: str) -> str {
+    let n = len(s)
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        let c = char_at(s, i)
+        if c == 10 { out += "\\n" i += 1 }
+        else if c == 13 { out += "\\r" i += 1 }
+        else if c == 9 { out += "\\t" i += 1 }
+        else if c == 92 {
+            if i + 1 < n {
+                out += substr(s, i, 2)
+                i += 2
+            } else {
+                out += "\\\\"
+                i += 1
+            }
+        } else {
+            out += chr(c)
+            i += 1
+        }
+    }
+    return out
+}
+
+fn ti_type_to_c(t: str) -> str {
+    if t == "int" { return "int64_t" }
+    if t == "float" or t == "num" { return "double" }
+    if t == "bool" { return "bool" }
+    if t == "str" { return "const char *" }
+    if t == "void" or t == "null" { return "void" }
+    if t == "Vec" { return "TiVec_i64" }
+    if t == "SVec" { return "TiSVec" }
+    if t == "Result" { return "TiResult" }
+    if t == "Option" { return "TiOption" }
+    if t == "Map" { return "TiMap" }
+    return t
+}
+
+fn ti_type_tag(t: str) -> int {
+    // 1=int, 2=str, 3=bool, 4=Vec, 5=SVec, 6=void, 7=struct, 8=float, 9=Result, 10=enum
+    if t == "int" { return 1 }
+    if t == "str" { return 2 }
+    if t == "bool" { return 3 }
+    if t == "Vec" { return 4 }
+    if t == "SVec" { return 5 }
+    if t == "Result" { return 9 }
+    if t == "Option" { return 11 }
+    if t == "Map" { return 12 }
+    if t == "void" or t == "null" { return 6 }
+    if t == "float" or t == "num" { return 8 }
+    return 7
+}
+
+fn emit_runtime() -> str {
+    let mut s = "#define _POSIX_C_SOURCE 200809L\n"
+    s += "#include <inttypes.h>\n"
+    s += "#include <stdbool.h>\n"
+    s += "#include <stdint.h>\n"
+    s += "#include <stdio.h>\n"
+    s += "#include <stdlib.h>\n"
+    s += "#include <string.h>\n"
+    s += "#include <sys/socket.h>\n"
+    s += "#include <sys/un.h>\n"
+    s += "#include <ctype.h>\n"
+    s += "#include <dirent.h>\n"
+    s += "#include <sys/wait.h>\n"
+    s += "#include <unistd.h>\n"
+    s += "#if defined(__GNUC__) || defined(__clang__)\n"
+    s += "#define TI_UNUSED __attribute__((unused))\n"
+    s += "#else\n"
+    s += "#define TI_UNUSED\n"
+    s += "#endif\n"
+    s += "typedef struct { void **ptrs; size_t len, cap; } TiArena;\n"
+    s += "static TiArena g_ti_arena = {0};\n"
+    s += "static int g_ti_argc = 0; static char **g_ti_argv = NULL;\n"
+    s += "TI_UNUSED static void *ti_alloc(size_t n) {\n"
+    s += "    void *p = malloc(n ? n : 1);\n"
+    s += "    if (!p) { fprintf(stderr, \"OutOfMemory\\n\"); exit(1); }\n"
+    s += "    if (g_ti_arena.len == g_ti_arena.cap) {\n"
+    s += "        size_t nc = g_ti_arena.cap ? g_ti_arena.cap * 2 : 32;\n"
+    s += "        void **np = (void **)realloc(g_ti_arena.ptrs, nc * sizeof(void *));\n"
+    s += "        if (!np) exit(1);\n"
+    s += "        g_ti_arena.ptrs = np; g_ti_arena.cap = nc;\n"
+    s += "    }\n"
+    s += "    g_ti_arena.ptrs[g_ti_arena.len++] = p; return p;\n"
+    s += "}\n"
+    s += "TI_UNUSED static void ti_arena_free(void) {\n"
+    s += "    for (size_t i = 0; i < g_ti_arena.len; i++) free(g_ti_arena.ptrs[i]);\n"
+    s += "    free(g_ti_arena.ptrs); g_ti_arena.ptrs = NULL; g_ti_arena.len = g_ti_arena.cap = 0;\n"
+    s += "}\n"
+    s += "TI_UNUSED static void ti_assert(bool c, const char *m) { if (!c) { fprintf(stderr, \"AssertionError: %s\\n\", m); ti_arena_free(); exit(1); } }\n"
+    s += "TI_UNUSED static int64_t ti_args_len(void) { return (int64_t)g_ti_argc; }\n"
+    s += "TI_UNUSED static const char *ti_args_get(int64_t i) { return (i >= 0 && i < g_ti_argc) ? g_ti_argv[i] : \"\"; }\n"
+    s += "TI_UNUSED static int64_t ti_shell(const char *cmd) { return (int64_t)system(cmd ? cmd : \"\"); }\n"
+    s += "TI_UNUSED static const char *ti_str_concat(const char *a, const char *b) {\n"
+    s += "    if (!a) a = \"\";\n"
+    s += "    if (!b) b = \"\";\n"
+    s += "    size_t la = strlen(a), lb = strlen(b);\n"
+    s += "    char *r = (char *)ti_alloc(la + lb + 1);\n"
+    s += "    memcpy(r, a, la); memcpy(r + la, b, lb + 1); return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static int64_t ti_char_at(const char *s, int64_t i) {\n"
+    s += "    if (!s || i < 0) return -1;\n"
+    s += "    size_t n = strlen(s); return ((size_t)i < n) ? (int64_t)(unsigned char)s[i] : -1;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_substr(const char *s, int64_t st, int64_t cnt) {\n"
+    s += "    if (!s || cnt <= 0) return \"\";\n"
+    s += "    size_t n = strlen(s); if (st < 0) st = 0; if ((size_t)st >= n) return \"\";\n"
+    s += "    size_t av = n - (size_t)st; size_t tk = ((size_t)cnt < av) ? (size_t)cnt : av;\n"
+    s += "    char *r = (char *)ti_alloc(tk + 1); memcpy(r, s + st, tk); r[tk] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_chr(int64_t c) {\n"
+    s += "    char *r = (char *)ti_alloc(2); r[0] = (char)c; r[1] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_int_to_str(int64_t v) {\n"
+    s += "    char *r = (char *)ti_alloc(32); snprintf(r, 32, \"%\" PRId64, v); return r;\n"
+    s += "}\n"
+    s += "typedef struct { int64_t *data; size_t len, cap; } TiVec_i64;\n"
+    s += "TI_UNUSED static TiVec_i64 ti_vec_i64_new(void) { TiVec_i64 v = {0}; return v; }\n"
+    s += "TI_UNUSED static void ti_vec_i64_push(TiVec_i64 *v, int64_t x) {\n"
+    s += "    if (v->len == v->cap) { size_t nc = v->cap ? v->cap * 2 : 8; int64_t *nd = (int64_t *)ti_alloc(nc * sizeof(int64_t)); if (v->data && v->len) memcpy(nd, v->data, v->len * sizeof(int64_t)); v->data = nd; v->cap = nc; }\n"
+    s += "    v->data[v->len++] = x;\n"
+    s += "}\n"
+    s += "TI_UNUSED static void ti_vec_i64_set(TiVec_i64 *v, int64_t i, int64_t x) {\n"
+    s += "    if (i < 0 || (size_t)i >= v->len) { fprintf(stderr, \"IndexError\\n\"); ti_arena_free(); exit(1); }\n"
+    s += "    v->data[i] = x;\n"
+    s += "}\n"
+    s += "TI_UNUSED static int64_t ti_vec_i64_get(const TiVec_i64 *v, int64_t i) {\n"
+    s += "    if (i < 0 || (size_t)i >= v->len) { fprintf(stderr, \"IndexError\\n\"); ti_arena_free(); exit(1); }\n"
+    s += "    return v->data[i];\n"
+    s += "}\n"
+    s += "typedef struct { const char **data; size_t len, cap; } TiSVec;\n"
+    s += "TI_UNUSED static TiSVec ti_svec_new(void) { TiSVec v = {0}; return v; }\n"
+    s += "TI_UNUSED static void ti_svec_push(TiSVec *v, const char *s) {\n"
+    s += "    if (v->len == v->cap) { size_t nc = v->cap ? v->cap * 2 : 16; const char **nd = (const char **)ti_alloc(nc * sizeof(const char *)); if (v->data && v->len) memcpy(nd, v->data, v->len * sizeof(const char *)); v->data = nd; v->cap = nc; }\n"
+    s += "    v->data[v->len++] = s ? s : \"\";\n"
+    s += "}\n"
+    s += "TI_UNUSED static void ti_svec_set(TiSVec *v, int64_t i, const char *s) {\n"
+    s += "    if (i < 0 || (size_t)i >= v->len) { fprintf(stderr, \"IndexError\\n\"); ti_arena_free(); exit(1); } v->data[i] = s ? s : \"\";\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_svec_get(const TiSVec *v, int64_t i) {\n"
+    s += "    if (i < 0 || (size_t)i >= v->len) { fprintf(stderr, \"IndexError\\n\"); ti_arena_free(); exit(1); }\n"
+    s += "    return v->data[i];\n"
+    s += "}\n"
+    s += "TI_UNUSED static bool ti_fs_write(const char *p, const char *c) {\n"
+    s += "    FILE *f = fopen(p, \"wb\"); if (!f) return false;\n"
+    s += "    size_t n = fwrite(c, 1, strlen(c), f); fclose(f); return n == strlen(c);\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_fs_read(const char *p) {\n"
+    s += "    FILE *f = fopen(p, \"rb\"); if (!f) return \"\";\n"
+    s += "    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);\n"
+    s += "    char *b = (char *)ti_alloc((size_t)(sz > 0 ? sz : 0) + 1);\n"
+    s += "    size_t rn = sz > 0 ? fread(b, 1, (size_t)sz, f) : 0; b[rn] = '\\0'; fclose(f); return b;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_kerydb_ipc(const char *cmd) {\n"
+    s += "    const char *sp = getenv(\"KERYDB_SOCK\");\n"
+    s += "    if (!sp || !sp[0]) sp = \"/tmp/kerydb.sock\";\n"
+    s += "    int fd = socket(AF_UNIX, SOCK_STREAM, 0); if (fd < 0) return NULL;\n"
+    s += "    struct sockaddr_un a; memset(&a, 0, sizeof(a)); a.sun_family = AF_UNIX;\n"
+    s += "    strncpy(a.sun_path, sp, sizeof(a.sun_path) - 1);\n"
+    s += "    if (connect(fd, (struct sockaddr *)&a, sizeof(a)) != 0) { close(fd); return NULL; }\n"
+    s += "    if (cmd && cmd[0]) { ssize_t w1 = write(fd, cmd, strlen(cmd)); (void)w1; }\n"
+    s += "    ssize_t w2 = write(fd, \"\\n\", 1); (void)w2;\n"
+    s += "    size_t cap = 1024, ln = 0; char *buf = (char *)malloc(cap);\n"
+    s += "    for (;;) { if (ln + 256 >= cap) { cap *= 2; buf = (char *)realloc(buf, cap); }\n"
+    s += "        ssize_t n = read(fd, buf + ln, cap - ln - 1); if (n <= 0) break; ln += (size_t)n;\n"
+    s += "        if (ln > 0 && buf[ln - 1] == '\\n') { ln--; break; } }\n"
+    s += "    close(fd); char *out = (char *)ti_alloc(ln + 1); memcpy(out, buf, ln); out[ln] = '\\0'; free(buf); return out;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_kerydb_ping(void) { const char *r = ti_kerydb_ipc(\"PING\"); return r ? r : \"kerydb:offline\"; }\n"
+    s += "TI_UNUSED static const char *ti_kerydb_send(const char *c) { const char *r = ti_kerydb_ipc(c); return r ? r : \"\"; }\n"
+    s += "TI_UNUSED static const char *ti_kerydb_sql(const char *q) { const char *r = ti_kerydb_ipc(ti_str_concat(\"SQL \", q)); return r ? r : \"\"; }\n"
+    s += "TI_UNUSED static const char *ti_kerydb_get(const char *k) { const char *r = ti_kerydb_ipc(ti_str_concat(\"GET \", k)); return r ? r : \"\"; }\n"
+    s += "TI_UNUSED static bool ti_kerydb_set(const char *k, const char *v) { const char *r = ti_kerydb_ipc(ti_str_concat(ti_str_concat(\"SET \", k), ti_str_concat(\" \", v))); return r && strncmp(r, \"OK\", 2) == 0; }\n\n"
+    s += "typedef struct { bool is_ok; const char *ok; const char *err; } TiResult;\n"
+    s += "TI_UNUSED static TiResult ti_ok(const char *v) { TiResult r; r.is_ok = true; r.ok = v ? v : \"\"; r.err = \"\"; return r; }\n"
+    s += "TI_UNUSED static TiResult ti_err(const char *e) { TiResult r; r.is_ok = false; r.ok = \"\"; r.err = e ? e : \"\"; return r; }\n"
+    s += "TI_UNUSED static bool ti_is_ok(TiResult r) { return r.is_ok; }\n"
+    s += "TI_UNUSED static bool ti_is_err(TiResult r) { return !r.is_ok; }\n"
+    s += "TI_UNUSED static const char *ti_unwrap(TiResult r) { if (!r.is_ok) { fprintf(stderr, \"PanicError: unwrap() on Err(%s)\\n\", r.err); ti_arena_free(); exit(1); } return r.ok; }\n"
+    s += "TI_UNUSED static const char *ti_unwrap_err(TiResult r) { if (r.is_ok) { fprintf(stderr, \"PanicError: unwrap_err() on Ok(%s)\\n\", r.ok); ti_arena_free(); exit(1); } return r.err; }\n"
+    s += "TI_UNUSED static TiResult ti_fs_read_res(const char *p) { FILE *f = fopen(p, \"rb\"); if (!f) return ti_err(ti_str_concat(\"cannot open \", p)); fclose(f); return ti_ok(ti_fs_read(p)); }\n"
+    s += "TI_UNUSED static TiResult ti_kerydb_ping_res(void) { const char *r = ti_kerydb_ipc(\"PING\"); return r ? ti_ok(r) : ti_err(\"kerydb:offline\"); }\n"
+    s += "typedef struct { bool is_some; const char *val; } TiOption;\n"
+    s += "TI_UNUSED static TiOption ti_some(const char *v) { TiOption o; o.is_some = true; o.val = v ? v : \"\"; return o; }\n"
+    s += "TI_UNUSED static TiOption ti_none(void) { TiOption o; o.is_some = false; o.val = \"\"; return o; }\n"
+    s += "TI_UNUSED static bool ti_is_some(TiOption o) { return o.is_some; }\n"
+    s += "TI_UNUSED static bool ti_is_none(TiOption o) { return !o.is_some; }\n"
+    s += "TI_UNUSED static const char *ti_unwrap_opt(TiOption o) { if (!o.is_some) { fprintf(stderr, \"PanicError: unwrap_opt() on None\\n\"); ti_arena_free(); exit(1); } return o.val; }\n"
+    s += "TI_UNUSED static const char *ti_unwrap_or(TiOption o, const char *fb) { return o.is_some ? o.val : (fb ? fb : \"\"); }\n"
+    s += "typedef struct { TiSVec keys; TiSVec vals; } TiMap;\n"
+    s += "TI_UNUSED static TiMap ti_map_new(void) { TiMap m; m.keys = ti_svec_new(); m.vals = ti_svec_new(); return m; }\n"
+    s += "TI_UNUSED static void ti_map_set(TiMap *m, const char *k, const char *v) {\n"
+    s += "    for (size_t i = 0; i < m->keys.len; i++) { if (strcmp(m->keys.data[i], k) == 0) { m->vals.data[i] = v ? v : \"\"; return; } }\n"
+    s += "    ti_svec_push(&m->keys, k ? k : \"\"); ti_svec_push(&m->vals, v ? v : \"\");\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_map_get(TiMap m, const char *k) {\n"
+    s += "    for (size_t i = 0; i < m.keys.len; i++) { if (strcmp(m.keys.data[i], k) == 0) return m.vals.data[i]; }\n"
+    s += "    return \"\";\n"
+    s += "}\n"
+    s += "TI_UNUSED static bool ti_map_has(TiMap m, const char *k) {\n"
+    s += "    for (size_t i = 0; i < m.keys.len; i++) { if (strcmp(m.keys.data[i], k) == 0) return true; }\n"
+    s += "    return false;\n"
+    s += "}\n"
+    s += "TI_UNUSED static int64_t ti_map_len(TiMap m) { return (int64_t)m.keys.len; }\n"
+    s += "TI_UNUSED static int64_t ti_math_abs(int64_t x) { return x < 0 ? -x : x; }\n"
+    s += "TI_UNUSED static int64_t ti_math_min(int64_t a, int64_t b) { return a < b ? a : b; }\n"
+    s += "TI_UNUSED static int64_t ti_math_max(int64_t a, int64_t b) { return a > b ? a : b; }\n"
+    s += "TI_UNUSED static int64_t ti_math_clamp(int64_t x, int64_t lo, int64_t hi) { return x < lo ? lo : (x > hi ? hi : x); }\n"
+    s += "TI_UNUSED static const char *ti_str_trim(const char *s) {\n"
+    s += "    if (!s) return \"\";\n"
+    s += "    while (*s && isspace((unsigned char)*s)) s++;\n"
+    s += "    size_t n = strlen(s);\n"
+    s += "    while (n > 0 && isspace((unsigned char)s[n-1])) n--;\n"
+    s += "    char *r = (char *)ti_alloc(n + 1); memcpy(r, s, n); r[n] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_str_upper(const char *s) {\n"
+    s += "    if (!s) return \"\";\n"
+    s += "    size_t n = strlen(s); char *r = (char *)ti_alloc(n + 1);\n"
+    s += "    for (size_t i = 0; i < n; i++) r[i] = (char)toupper((unsigned char)s[i]);\n"
+    s += "    r[n] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_str_lower(const char *s) {\n"
+    s += "    if (!s) return \"\";\n"
+    s += "    size_t n = strlen(s); char *r = (char *)ti_alloc(n + 1);\n"
+    s += "    for (size_t i = 0; i < n; i++) r[i] = (char)tolower((unsigned char)s[i]);\n"
+    s += "    r[n] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static bool ti_str_contains(const char *s, const char *sub) { return s && sub && strstr(s, sub) != NULL; }\n"
+    s += "TI_UNUSED static bool ti_str_starts_with(const char *s, const char *p) { return s && p && strncmp(s, p, strlen(p)) == 0; }\n"
+    s += "TI_UNUSED static bool ti_fs_exists(const char *p) { return p && access(p, F_OK) == 0; }\n"
+    s += "TI_UNUSED static bool ti_fs_append(const char *p, const char *c) { FILE *f = fopen(p, \"ab\"); if (!f) return false; size_t n = strlen(c ? c : \"\"); size_t w = fwrite(c ? c : \"\", 1, n, f); fclose(f); return w == n; }\n"
+    s += "TI_UNUSED static bool ti_fs_remove(const char *p) { return p && remove(p) == 0; }\n"
+    s += "TI_UNUSED static TiSVec ti_fs_list_dir(const char *p) {\n"
+    s += "    TiSVec out = ti_svec_new(); DIR *d = opendir(p ? p : \".\"); if (!d) return out;\n"
+    s += "    struct dirent *e; while ((e = readdir(d)) != NULL) { if (strcmp(e->d_name, \".\") == 0 || strcmp(e->d_name, \"..\") == 0) continue; ti_svec_push(&out, e->d_name); }\n"
+    s += "    closedir(d); return out;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_cwd(void) { char buf[4096]; if (!getcwd(buf, sizeof(buf))) return \"\"; return ti_str_concat(buf, \"\"); }\n"
+    s += "TI_UNUSED static const char *ti_input_line(const char *prompt) {\n"
+    s += "    if (prompt && prompt[0]) { fputs(prompt, stdout); fflush(stdout); }\n"
+    s += "    char buf[8192]; if (!fgets(buf, sizeof(buf), stdin)) return \"\";\n"
+    s += "    size_t n = strlen(buf); while (n > 0 && (buf[n-1] == '\\n' || buf[n-1] == '\\r')) buf[--n] = '\\0';\n"
+    s += "    return ti_str_concat(buf, \"\");\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_env_get(const char *k, const char *fb) { const char *v = getenv(k); return v ? v : (fb ? fb : \"\"); }\n"
+    s += "TI_UNUSED static const char *ti_json_escape(const char *s) {\n"
+    s += "    if (!s) return \"\";\n"
+    s += "    size_t n = strlen(s); char *r = (char *)ti_alloc(n * 2 + 1); size_t j = 0;\n"
+    s += "    for (size_t i = 0; i < n; i++) { char c = s[i];\n"
+    s += "        if (c == '\\\"' || c == '\\\\') { r[j++] = '\\\\'; r[j++] = c; }\n"
+    s += "        else if (c == '\\n') { r[j++] = '\\\\'; r[j++] = 'n'; }\n"
+    s += "        else if (c == '\\r') { r[j++] = '\\\\'; r[j++] = 'r'; }\n"
+    s += "        else if (c == '\\t') { r[j++] = '\\\\'; r[j++] = 't'; }\n"
+    s += "        else r[j++] = c; }\n"
+    s += "    r[j] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_json_unescape(const char *s) {\n"
+    s += "    if (!s) return \"\";\n"
+    s += "    size_t n = strlen(s); char *r = (char *)ti_alloc(n + 1); size_t j = 0;\n"
+    s += "    for (size_t i = 0; i < n; i++) {\n"
+    s += "        if (s[i] == '\\\\' && i + 1 < n) { char nc = s[++i];\n"
+    s += "            if (nc == 'n') r[j++] = '\\n';\n"
+    s += "            else if (nc == 'r') r[j++] = '\\r';\n"
+    s += "            else if (nc == 't') r[j++] = '\\t';\n"
+    s += "            else r[j++] = nc; }\n"
+    s += "        else r[j++] = s[i]; }\n"
+    s += "    r[j] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_json_skip_ws(const char *p) { while (*p == ' ' || *p == '\\t' || *p == '\\n' || *p == '\\r') p++; return p; }\n"
+    s += "TI_UNUSED static const char *ti_json_skip_val(const char *p) {\n"
+    s += "    p = ti_json_skip_ws(p);\n"
+    s += "    if (*p == '\\\"') { p++; while (*p && *p != '\\\"') { if (*p == '\\\\' && p[1]) p += 2; else p++; } return *p ? p + 1 : p; }\n"
+    s += "    if (*p == '{' || *p == '[') { char o = *p, cl = (o == '{') ? '}' : ']'; int d = 1; p++;\n"
+    s += "        while (*p && d > 0) { if (*p == '\\\"') { p++; while (*p && *p != '\\\"') { if (*p == '\\\\' && p[1]) p += 2; else p++; } if (*p) p++; }\n"
+    s += "            else { if (*p == o) d++; else if (*p == cl) d--; p++; } } return p; }\n"
+    s += "    while (*p && *p != ',' && *p != '}' && *p != ']' && *p != ' ' && *p != '\\n' && *p != '\\r') p++;\n"
+    s += "    return p;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_json_extract_here(const char *p) {\n"
+    s += "    p = ti_json_skip_ws(p);\n"
+    s += "    if (*p == '\\\"') { p++; const char *st = p; while (*p && *p != '\\\"') { if (*p == '\\\\' && p[1]) p += 2; else p++; }\n"
+    s += "        size_t ln = (size_t)(p - st); char *r = (char *)ti_alloc(ln + 1); memcpy(r, st, ln); r[ln] = '\\0'; return ti_json_unescape(r); }\n"
+    s += "    const char *st = p; const char *en = ti_json_skip_val(p);\n"
+    s += "    size_t ln = (size_t)(en - st); char *r = (char *)ti_alloc(ln + 1); memcpy(r, st, ln); r[ln] = '\\0'; return r;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_json_get(const char *json, const char *key) {\n"
+    s += "    if (!json || !key) return \"\";\n"
+    s += "    const char *pat = ti_str_concat(ti_str_concat(\"\\\"\", key), \"\\\"\");\n"
+    s += "    const char *p = strstr(json, pat); if (!p) return \"\";\n"
+    s += "    p += strlen(pat); p = ti_json_skip_ws(p); if (*p == ':') p++;\n"
+    s += "    return ti_json_extract_here(p);\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_json_get_path(const char *json, const char *path) {\n"
+    s += "    if (!json || !path) return \"\";\n"
+    s += "    const char *cur = ti_json_skip_ws(json);\n"
+    s += "    const char *pp = path;\n"
+    s += "    while (*pp) {\n"
+    s += "        const char *dot = strchr(pp, '.');\n"
+    s += "        size_t slen = dot ? (size_t)(dot - pp) : strlen(pp);\n"
+    s += "        char *seg = (char *)ti_alloc(slen + 1); memcpy(seg, pp, slen); seg[slen] = '\\0';\n"
+    s += "        cur = ti_json_skip_ws(cur);\n"
+    s += "        if (*cur == '[') {\n"
+    s += "            long idx = strtol(seg, NULL, 10); cur++;\n"
+    s += "            for (long i = 0; i < idx; i++) { cur = ti_json_skip_val(cur); cur = ti_json_skip_ws(cur); if (*cur == ',') { cur++; } else { return \"\"; } }\n"
+    s += "            cur = ti_json_skip_ws(cur);\n"
+    s += "        } else if (*cur == '{') {\n"
+    s += "            cur++; int found = 0;\n"
+    s += "            while (*cur) { cur = ti_json_skip_ws(cur); if (*cur == '}') { break; } if (*cur == ',') { cur++; continue; }\n"
+    s += "                if (*cur != '\\\"') { break; } cur++; const char *ks = cur; while (*cur && *cur != '\\\"') { if (*cur == '\\\\' && cur[1]) cur += 2; else cur++; }\n"
+    s += "                size_t kl = (size_t)(cur - ks); if (*cur == '\\\"') cur++; cur = ti_json_skip_ws(cur); if (*cur == ':') cur++; cur = ti_json_skip_ws(cur);\n"
+    s += "                if (kl == slen && memcmp(ks, seg, slen) == 0) { found = 1; break; }\n"
+    s += "                cur = ti_json_skip_val(cur); }\n"
+    s += "            if (!found) return \"\";\n"
+    s += "        } else return \"\";\n"
+    s += "        if (!dot) return ti_json_extract_here(cur);\n"
+    s += "        pp = dot + 1;\n"
+    s += "    }\n"
+    s += "    return \"\";\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_http_exec(const char *method, const char *url, const char *body, const char *auth) {\n"
+    s += "    const char *bf = \"/tmp/ti_http_body.json\";\n"
+    s += "    if (body) ti_fs_write(bf, body);\n"
+    s += "    int fds[2]; if (pipe(fds) != 0) return \"\";\n"
+    s += "    pid_t pid = fork();\n"
+    s += "    if (pid == 0) {\n"
+    s += "        close(fds[0]); dup2(fds[1], STDOUT_FILENO); close(fds[1]);\n"
+    s += "        char *argv[16]; int k = 0;\n"
+    s += "        argv[k++] = (char *)\"curl\"; argv[k++] = (char *)\"-sS\"; argv[k++] = (char *)\"-L\";\n"
+    s += "        argv[k++] = (char *)\"-X\"; argv[k++] = (char *)method;\n"
+    s += "        if (body) { argv[k++] = (char *)\"-H\"; argv[k++] = (char *)\"Content-Type: application/json\"; argv[k++] = (char *)\"--data-binary\"; argv[k++] = (char *)\"@/tmp/ti_http_body.json\"; }\n"
+    s += "        char *ah = NULL;\n"
+    s += "        if (auth && auth[0]) { ah = (char *)ti_str_concat(\"Authorization: Bearer \", auth); argv[k++] = (char *)\"-H\"; argv[k++] = ah; }\n"
+    s += "        argv[k++] = (char *)url; argv[k] = NULL;\n"
+    s += "        execvp(\"curl\", argv); _exit(127);\n"
+    s += "    }\n"
+    s += "    close(fds[1]); size_t cap = 4096, len = 0; char *buf = (char *)malloc(cap);\n"
+    s += "    for (;;) { if (len + 1024 >= cap) { cap *= 2; buf = (char *)realloc(buf, cap); }\n"
+    s += "        ssize_t r = read(fds[0], buf + len, cap - len - 1); if (r <= 0) break; len += (size_t)r; }\n"
+    s += "    close(fds[0]); buf[len] = '\\0'; int st = 0; waitpid(pid, &st, 0);\n"
+    s += "    if (body) remove(bf);\n"
+    s += "    char *res = (char *)ti_alloc(len + 1); memcpy(res, buf, len + 1); free(buf); return res;\n"
+    s += "}\n"
+    s += "TI_UNUSED static const char *ti_http_get(const char *url) { return ti_http_exec(\"GET\", url, NULL, NULL); }\n"
+    s += "TI_UNUSED static const char *ti_http_post(const char *url, const char *body) { return ti_http_exec(\"POST\", url, body, NULL); }\n"
+    s += "TI_UNUSED static const char *ti_http_post_bearer(const char *url, const char *body, const char *tok) { return ti_http_exec(\"POST\", url, body, tok); }\n"
+    s += "TI_UNUSED static const char *ti_http_post_headers(const char *url, const char *body, const char *h1, const char *h2) {\n"
+    s += "    const char *bf = \"/tmp/ti_http_body.json\"; if (body) ti_fs_write(bf, body);\n"
+    s += "    int fds[2]; if (pipe(fds) != 0) return \"\"; pid_t pid = fork();\n"
+    s += "    if (pid == 0) { close(fds[0]); dup2(fds[1], STDOUT_FILENO); close(fds[1]);\n"
+    s += "        char *argv[20]; int k = 0;\n"
+    s += "        argv[k++] = (char *)\"curl\"; argv[k++] = (char *)\"-sS\"; argv[k++] = (char *)\"-L\";\n"
+    s += "        argv[k++] = (char *)\"-X\"; argv[k++] = (char *)\"POST\";\n"
+    s += "        argv[k++] = (char *)\"-H\"; argv[k++] = (char *)\"Content-Type: application/json\";\n"
+    s += "        if (h1 && h1[0]) { argv[k++] = (char *)\"-H\"; argv[k++] = (char *)h1; }\n"
+    s += "        if (h2 && h2[0]) { argv[k++] = (char *)\"-H\"; argv[k++] = (char *)h2; }\n"
+    s += "        if (body) { argv[k++] = (char *)\"--data-binary\"; argv[k++] = (char *)\"@/tmp/ti_http_body.json\"; }\n"
+    s += "        argv[k++] = (char *)url; argv[k] = NULL; execvp(\"curl\", argv); _exit(127); }\n"
+    s += "    close(fds[1]); size_t cap = 4096, len = 0; char *buf = (char *)malloc(cap);\n"
+    s += "    for (;;) { if (len + 1024 >= cap) { cap *= 2; buf = (char *)realloc(buf, cap); }\n"
+    s += "        ssize_t r = read(fds[0], buf + len, cap - len - 1); if (r <= 0) break; len += (size_t)r; }\n"
+    s += "    close(fds[0]); buf[len] = '\\0'; int st = 0; waitpid(pid, &st, 0); if (body) remove(bf);\n"
+    s += "    char *res = (char *)ti_alloc(len + 1); memcpy(res, buf, len + 1); free(buf); return res;\n"
+    s += "}\n"
+    s += "TI_UNUSED static int64_t ti_http_post_stream(const char *url, const char *body, const char *tok) {\n"
+    s += "    const char *bf = \"/tmp/ti_http_stream.json\"; ti_fs_write(bf, body ? body : \"\");\n"
+    s += "    int fds[2]; if (pipe(fds) != 0) return -1;\n"
+    s += "    pid_t pid = fork();\n"
+    s += "    if (pid == 0) {\n"
+    s += "        close(fds[0]); dup2(fds[1], STDOUT_FILENO); close(fds[1]);\n"
+    s += "        char *argv[16]; int k = 0;\n"
+    s += "        argv[k++] = (char *)\"curl\"; argv[k++] = (char *)\"-N\"; argv[k++] = (char *)\"-sS\"; argv[k++] = (char *)\"-L\";\n"
+    s += "        argv[k++] = (char *)\"-X\"; argv[k++] = (char *)\"POST\";\n"
+    s += "        argv[k++] = (char *)\"-H\"; argv[k++] = (char *)\"Content-Type: application/json\";\n"
+    s += "        argv[k++] = (char *)\"--data-binary\"; argv[k++] = (char *)\"@/tmp/ti_http_stream.json\";\n"
+    s += "        if (tok && tok[0]) { argv[k++] = (char *)\"-H\"; argv[k++] = (char *)ti_str_concat(\"Authorization: Bearer \", tok); }\n"
+    s += "        argv[k++] = (char *)url; argv[k] = NULL;\n"
+    s += "        execvp(\"curl\", argv); _exit(127);\n"
+    s += "    }\n"
+    s += "    close(fds[1]); FILE *fp = fdopen(fds[0], \"r\");\n"
+    s += "    if (fp) { char line[8192]; while (fgets(line, sizeof(line), fp)) {\n"
+    s += "        if (strncmp(line, \"data: \", 6) == 0) { const char *pl = line + 6;\n"
+    s += "            if (strncmp(pl, \"[DONE]\", 6) == 0) break;\n"
+    s += "            const char *tok_s = ti_json_get_path(pl, \"choices.0.delta.content\");\n"
+    s += "            if (tok_s && tok_s[0]) { fputs(tok_s, stdout); fflush(stdout); } }\n"
+    s += "        else { fputs(line, stdout); fflush(stdout); } }\n"
+    s += "        fclose(fp); } else close(fds[0]);\n"
+    s += "    fputs(\"\\n\", stdout); fflush(stdout);\n"
+    s += "    int st = 0; waitpid(pid, &st, 0); remove(bf);\n"
+    s += "    return WIFEXITED(st) ? (int64_t)WEXITSTATUS(st) : -1;\n"
+    s += "}\n"
+
+    s += "TI_UNUSED static int64_t ti_gcc_build(const char *src_c, const char *out_exe) {\n"
+    s += "    pid_t pid = fork();\n"
+    s += "    if (pid == 0) { char *argv[7]; argv[0] = (char *)\"gcc\"; argv[1] = (char *)\"-std=c11\"; argv[2] = (char *)\"-O2\"; argv[3] = (char *)src_c; argv[4] = (char *)\"-o\"; argv[5] = (char *)out_exe; argv[6] = NULL; execvp(\"gcc\", argv); _exit(127); }\n"
+    s += "    if (pid < 0) return -1;\n"
+    s += "    int st = 0; waitpid(pid, &st, 0); return WIFEXITED(st) ? (int64_t)WEXITSTATUS(st) : -1;\n"
+    s += "}\n"
+    return s
+}
+
+fn find_var_idx(names: SVec, target: str) -> int {
+    let mut i = svec_len(names) - 1
+    while i >= 0 {
+        if svec_get(names, i) == target {
+            return i
+        }
+        i -= 1
+    }
+    return 0 - 1
+}
+
+fn lookup_type(names: SVec, types: Vec, target: str) -> int {
+    let idx = find_var_idx(names, target)
+    if idx >= 0 {
+        return vec_get(types, idx)
+    }
+    return 1
+}
+
+fn lookup_field_type(sf_keys: SVec, sf_types: Vec, sname: str, fname: str) -> int {
+    let key = sname + "." + fname
+    let idx = find_var_idx(sf_keys, key)
+    if idx >= 0 {
+        return vec_get(sf_types, idx)
+    }
+    return 1
+}
+
+fn lookup_var_sname(names: SVec, snames: SVec, target: str) -> str {
+    let idx = find_var_idx(names, target)
+    if idx >= 0 {
+        return svec_get(snames, idx)
+    }
+    return ""
+}
+
+fn is_expr_end(k: int, t: str) -> bool {
+    if k == 4 and (t == ")" or t == "," or t == "{" or t == "}" or t == ";") {
+        return true
+    }
+    if k == 1 and (t == "let" or t == "return" or t == "if" or t == "else" or t == "while" or t == "for" or t == "fn" or t == "struct" or t == "extern" or t == "enum" or t == "match" or t == "print" or t == "assert" or t == "break" or t == "continue" or t == "const" or t == "defer" or t == "test" or t == "import" or t == "impl") {
+        return true
+    }
+    return false
+}
+
+fn compile_atom(tk_kind: Vec, tk_text: SVec, pos_box: Vec, vnames: SVec, vtypes: Vec, vsnames: SVec, fnames: SVec, ftypes: Vec, sf_keys: SVec, sf_types: Vec, out_type: Vec, out_sname: SVec) -> str {
+    let p = vec_get(pos_box, 0)
+    let tlen = vec_len(tk_kind)
+    if p >= tlen {
+        return "0"
+    }
+    let k = vec_get(tk_kind, p)
+    let t = svec_get(tk_text, p)
+
+    if k == 4 and t == "(" {
+        vec_set(pos_box, 0, p + 1)
+        let inner = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, out_type, out_sname)
+        let p2 = vec_get(pos_box, 0)
+        if p2 < tlen and vec_get(tk_kind, p2) == 4 and svec_get(tk_text, p2) == ")" {
+            vec_set(pos_box, 0, p2 + 1)
+        }
+        return "(" + inner + ")"
+    }
+    if k == 4 and (t == "-" or t == "!") {
+        vec_set(pos_box, 0, p + 1)
+        let rhs = compile_atom(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, out_type, out_sname)
+        if t == "!" {
+            vec_set(out_type, 0, 3)
+        } else if vec_get(out_type, 0) != 8 {
+            vec_set(out_type, 0, 1)
+        }
+        return "(" + t + "(" + rhs + "))"
+    }
+    if k == 1 and t == "not" {
+        vec_set(pos_box, 0, p + 1)
+        let rhs = compile_atom(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, out_type, out_sname)
+        vec_set(out_type, 0, 3)
+        return "(!(" + rhs + "))"
+    }
+    if k == 2 {
+        vec_set(pos_box, 0, p + 1)
+        vec_set(out_type, 0, 1)
+        return "((int64_t)" + t + ")"
+    }
+    if k == 5 {
+        // Float literal
+        vec_set(pos_box, 0, p + 1)
+        vec_set(out_type, 0, 8)
+        return t
+    }
+    if k == 3 {
+        vec_set(pos_box, 0, p + 1)
+        vec_set(out_type, 0, 2)
+        // Safe string interpolation: only interpolate {ident} if ident is in vnames
+        let sl = len(t)
+        let mut has_interp = false
+        let mut si = 0
+        while si < sl {
+            if char_at(t, si) == 123 {
+                let mut sj = si + 1
+                while sj < sl and char_at(t, sj) != 125 and is_alnum(char_at(t, sj)) { sj += 1 }
+                if sj > si + 1 and sj < sl and char_at(t, sj) == 125 {
+                    let cname = substr(t, si + 1, sj - si - 1)
+                    if find_var_idx(vnames, cname) >= 0 {
+                        has_interp = true
+                    }
+                    si = sj
+                }
+            }
+            si += 1
+        }
+        if has_interp == false {
+            return "\"" + escape_c_str(t) + "\""
+        }
+        let mut parts = ""
+        let mut part_cnt = 0
+        let mut cur_s = 0
+        let mut pi = 0
+        while pi < sl {
+            if char_at(t, pi) == 123 {
+                let mut pj = pi + 1
+                while pj < sl and char_at(t, pj) != 125 and is_alnum(char_at(t, pj)) { pj += 1 }
+                if pj > pi + 1 and pj < sl and char_at(t, pj) == 125 {
+                    let vnm = substr(t, pi + 1, pj - pi - 1)
+                    let vi = find_var_idx(vnames, vnm)
+                    if vi >= 0 {
+                        if pi > cur_s {
+                            let lit_p = "\"" + escape_c_str(substr(t, cur_s, pi - cur_s)) + "\""
+                            if part_cnt == 0 { parts = lit_p } else { parts = "ti_str_concat(" + parts + ", " + lit_p + ")" }
+                            part_cnt += 1
+                        }
+                        let vty = vec_get(vtypes, vi)
+                        let mut vexpr = vnm
+                        if vty == 1 { vexpr = "ti_int_to_str(" + vnm + ")" }
+                        else if vty == 3 { vexpr = "(" + vnm + " ? \"true\" : \"false\")" }
+                        if part_cnt == 0 { parts = vexpr } else { parts = "ti_str_concat(" + parts + ", " + vexpr + ")" }
+                        part_cnt += 1
+                        cur_s = pj + 1
+                        pi = pj + 1
+                        continue
+                    }
+                }
+            }
+            pi += 1
+        }
+        if cur_s < sl {
+            let tail_p = "\"" + escape_c_str(substr(t, cur_s, sl - cur_s)) + "\""
+            if part_cnt == 0 { parts = tail_p } else { parts = "ti_str_concat(" + parts + ", " + tail_p + ")" }
+        }
+        return parts
+    }
+    if k == 1 and (t == "true" or t == "false") {
+        vec_set(pos_box, 0, p + 1)
+        vec_set(out_type, 0, 3)
+        return t
+    }
+    // Struct literal: Name { field: expr, ... }
+    if k == 1 and p + 2 < tlen and vec_get(tk_kind, p + 1) == 4 and svec_get(tk_text, p + 1) == "{" and vec_get(tk_kind, p + 2) == 1 and p + 3 < tlen and svec_get(tk_text, p + 3) == ":" {
+        let mut sp = p + 2
+        let mut lit_c = "((" + t + "){ "
+        let mut fc = 0
+        while sp < tlen and not (vec_get(tk_kind, sp) == 4 and svec_get(tk_text, sp) == "}") {
+            if vec_get(tk_kind, sp) == 4 and svec_get(tk_text, sp) == "," {
+                sp += 1
+                continue
+            }
+            let fld = svec_get(tk_text, sp)
+            sp += 2
+            vec_set(pos_box, 0, sp)
+            let mut ft_b = vec_new()
+            vec_push(ft_b, 1)
+            let fv = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, ft_b, out_sname)
+            sp = vec_get(pos_box, 0)
+            if fc > 0 { lit_c += ", " }
+            lit_c += "." + fld + " = " + fv
+            fc += 1
+        }
+        if sp < tlen and vec_get(tk_kind, sp) == 4 and svec_get(tk_text, sp) == "}" {
+            sp += 1
+        }
+        vec_set(pos_box, 0, sp)
+        vec_set(out_type, 0, 7)
+        svec_push(out_sname, t)
+        return lit_c + " })"
+    }
+    // Function call
+    if k == 1 and p + 1 < tlen and vec_get(tk_kind, p + 1) == 4 and svec_get(tk_text, p + 1) == "(" {
+        let mut ap = p + 2
+        let mut arg_code = ""
+        let mut argc = 0
+        while ap < tlen and not (vec_get(tk_kind, ap) == 4 and svec_get(tk_text, ap) == ")") {
+            if vec_get(tk_kind, ap) == 4 and svec_get(tk_text, ap) == "," {
+                ap += 1
+                continue
+            }
+            vec_set(pos_box, 0, ap)
+            let mut at_box = vec_new()
+            vec_push(at_box, 1)
+            let ae = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, at_box, out_sname)
+            ap = vec_get(pos_box, 0)
+            if argc > 0 { arg_code += ", " }
+            if argc == 0 and (t == "vec_push" or t == "vec_get" or t == "vec_set" or t == "svec_push" or t == "svec_get") {
+                arg_code += "&" + ae
+            } else if argc == 0 and (t == "vec_len" or t == "svec_len") {
+                arg_code += ae + ".len"
+            } else {
+                arg_code += ae
+            }
+            argc += 1
+        }
+        if ap < tlen and vec_get(tk_kind, ap) == 4 and svec_get(tk_text, ap) == ")" {
+            ap += 1
+        }
+        vec_set(pos_box, 0, ap)
+
+        if t == "len" { vec_set(out_type, 0, 1) return "((int64_t)strlen(" + arg_code + "))" }
+        if t == "vec_new" { vec_set(out_type, 0, 4) return "ti_vec_i64_new()" }
+        if t == "vec_push" { vec_set(out_type, 0, 6) return "ti_vec_i64_push(" + arg_code + ")" }
+        if t == "vec_len" { vec_set(out_type, 0, 1) return "((int64_t)" + arg_code + ")" }
+        if t == "vec_get" { vec_set(out_type, 0, 1) return "ti_vec_i64_get(" + arg_code + ")" }
+        if t == "vec_set" { vec_set(out_type, 0, 6) return "ti_vec_i64_set(" + arg_code + ")" }
+        if t == "svec_new" { vec_set(out_type, 0, 5) return "ti_svec_new()" }
+        if t == "svec_push" { vec_set(out_type, 0, 6) return "ti_svec_push(" + arg_code + ")" }
+        if t == "svec_len" { vec_set(out_type, 0, 1) return "((int64_t)" + arg_code + ")" }
+        if t == "svec_set" {
+            let mut ssp = 0
+            while ssp < len(arg_code) and char_at(arg_code, ssp) != 44 { ssp += 1 }
+            let ssvar = substr(arg_code, 0, ssp)
+            let ssrest = substr(arg_code, ssp + 1, len(arg_code) - ssp - 1)
+            vec_set(out_type, 0, 0)
+            return "ti_svec_set(&" + ssvar + "," + ssrest + ")"
+        }
+        if t == "svec_get" { vec_set(out_type, 0, 2) return "ti_svec_get(" + arg_code + ")" }
+        if t == "char_at" { vec_set(out_type, 0, 1) return "ti_char_at(" + arg_code + ")" }
+        if t == "substr" { vec_set(out_type, 0, 2) return "ti_substr(" + arg_code + ")" }
+        if t == "chr" { vec_set(out_type, 0, 2) return "ti_chr(" + arg_code + ")" }
+        if t == "int_to_str" { vec_set(out_type, 0, 2) return "ti_int_to_str(" + arg_code + ")" }
+        if t == "args_len" { vec_set(out_type, 0, 1) return "ti_args_len()" }
+        if t == "args_get" { vec_set(out_type, 0, 2) return "ti_args_get(" + arg_code + ")" }
+        if t == "shell" { vec_set(out_type, 0, 1) return "ti_shell(" + arg_code + ")" }
+        if t == "fs_read" { vec_set(out_type, 0, 2) return "ti_fs_read(" + arg_code + ")" }
+        if t == "fs_write" { vec_set(out_type, 0, 3) return "ti_fs_write(" + arg_code + ")" }
+        if t == "kerydb_ping" { vec_set(out_type, 0, 2) return "ti_kerydb_ping()" }
+        if t == "kerydb_send" { vec_set(out_type, 0, 2) return "ti_kerydb_send(" + arg_code + ")" }
+        if t == "kerydb_sql" { vec_set(out_type, 0, 2) return "ti_kerydb_sql(" + arg_code + ")" }
+        if t == "kerydb_get" { vec_set(out_type, 0, 2) return "ti_kerydb_get(" + arg_code + ")" }
+        if t == "kerydb_set" { vec_set(out_type, 0, 3) return "ti_kerydb_set(" + arg_code + ")" }
+        if t == "Ok" { vec_set(out_type, 0, 9) return "ti_ok(" + arg_code + ")" }
+        if t == "Err" { vec_set(out_type, 0, 9) return "ti_err(" + arg_code + ")" }
+        if t == "is_ok" { vec_set(out_type, 0, 3) return "ti_is_ok(" + arg_code + ")" }
+        if t == "is_err" { vec_set(out_type, 0, 3) return "ti_is_err(" + arg_code + ")" }
+        if t == "unwrap" { vec_set(out_type, 0, 2) return "ti_unwrap(" + arg_code + ")" }
+        if t == "unwrap_err" { vec_set(out_type, 0, 2) return "ti_unwrap_err(" + arg_code + ")" }
+        if t == "fs_read_res" { vec_set(out_type, 0, 9) return "ti_fs_read_res(" + arg_code + ")" }
+        if t == "kerydb_ping_res" { vec_set(out_type, 0, 9) return "ti_kerydb_ping_res()" }
+        if t == "Some" { vec_set(out_type, 0, 11) return "ti_some(" + arg_code + ")" }
+        if t == "None" { vec_set(out_type, 0, 11) return "ti_none()" }
+        if t == "is_some" { vec_set(out_type, 0, 3) return "ti_is_some(" + arg_code + ")" }
+        if t == "is_none" { vec_set(out_type, 0, 3) return "ti_is_none(" + arg_code + ")" }
+        if t == "unwrap_opt" { vec_set(out_type, 0, 2) return "ti_unwrap_opt(" + arg_code + ")" }
+        if t == "unwrap_or" { vec_set(out_type, 0, 2) return "ti_unwrap_or(" + arg_code + ")" }
+        if t == "map_new" { vec_set(out_type, 0, 12) return "ti_map_new()" }
+        if t == "map_set" {
+            let mut msp = 0
+            while msp < len(arg_code) and char_at(arg_code, msp) != 44 { msp += 1 }
+            let mvar = substr(arg_code, 0, msp)
+            let mrest = substr(arg_code, msp + 1, len(arg_code) - msp - 1)
+            vec_set(out_type, 0, 0)
+            return "ti_map_set(&" + mvar + "," + mrest + ")"
+        }
+        if t == "map_get" { vec_set(out_type, 0, 2) return "ti_map_get(" + arg_code + ")" }
+        if t == "map_has" { vec_set(out_type, 0, 3) return "ti_map_has(" + arg_code + ")" }
+        if t == "map_len" { vec_set(out_type, 0, 1) return "ti_map_len(" + arg_code + ")" }
+        if t == "math_abs" { vec_set(out_type, 0, 1) return "ti_math_abs(" + arg_code + ")" }
+        if t == "math_min" { vec_set(out_type, 0, 1) return "ti_math_min(" + arg_code + ")" }
+        if t == "math_max" { vec_set(out_type, 0, 1) return "ti_math_max(" + arg_code + ")" }
+        if t == "math_clamp" { vec_set(out_type, 0, 1) return "ti_math_clamp(" + arg_code + ")" }
+        if t == "str_trim" { vec_set(out_type, 0, 2) return "ti_str_trim(" + arg_code + ")" }
+        if t == "str_upper" { vec_set(out_type, 0, 2) return "ti_str_upper(" + arg_code + ")" }
+        if t == "str_lower" { vec_set(out_type, 0, 2) return "ti_str_lower(" + arg_code + ")" }
+        if t == "str_contains" { vec_set(out_type, 0, 3) return "ti_str_contains(" + arg_code + ")" }
+        if t == "str_starts_with" { vec_set(out_type, 0, 3) return "ti_str_starts_with(" + arg_code + ")" }
+        if t == "fs_exists" { vec_set(out_type, 0, 3) return "ti_fs_exists(" + arg_code + ")" }
+        if t == "fs_append" { vec_set(out_type, 0, 3) return "ti_fs_append(" + arg_code + ")" }
+        if t == "fs_remove" { vec_set(out_type, 0, 3) return "ti_fs_remove(" + arg_code + ")" }
+        if t == "fs_list_dir" { vec_set(out_type, 0, 5) return "ti_fs_list_dir(" + arg_code + ")" }
+        if t == "cwd" { vec_set(out_type, 0, 2) return "ti_cwd()" }
+        if t == "input_line" { vec_set(out_type, 0, 2) return "ti_input_line(" + arg_code + ")" }
+        if t == "env_get" { vec_set(out_type, 0, 2) return "ti_env_get(" + arg_code + ")" }
+        if t == "json_get" { vec_set(out_type, 0, 2) return "ti_json_get(" + arg_code + ")" }
+        if t == "json_get_path" { vec_set(out_type, 0, 2) return "ti_json_get_path(" + arg_code + ")" }
+        if t == "json_escape" { vec_set(out_type, 0, 2) return "ti_json_escape(" + arg_code + ")" }
+        if t == "json_unescape" { vec_set(out_type, 0, 2) return "ti_json_unescape(" + arg_code + ")" }
+        if t == "http_get" { vec_set(out_type, 0, 2) return "ti_http_get(" + arg_code + ")" }
+        if t == "http_post" { vec_set(out_type, 0, 2) return "ti_http_post(" + arg_code + ")" }
+        if t == "http_post_bearer" { vec_set(out_type, 0, 2) return "ti_http_post_bearer(" + arg_code + ")" }
+        if t == "http_post_headers" { vec_set(out_type, 0, 2) return "ti_http_post_headers(" + arg_code + ")" }
+        if t == "http_post_stream" { vec_set(out_type, 0, 1) return "ti_http_post_stream(" + arg_code + ")" }
+        if t == "gcc_build" { vec_set(out_type, 0, 1) return "ti_gcc_build(" + arg_code + ")" }
+        let rt = lookup_type(fnames, ftypes, t)
+        vec_set(out_type, 0, rt)
+        if rt == 7 {
+            let rpref = "RET." + t + ":"
+            let rplen = len(rpref)
+            let mut rki = 0
+            while rki < svec_len(sf_keys) {
+                let rk = svec_get(sf_keys, rki)
+                if len(rk) > rplen and substr(rk, 0, rplen) == rpref {
+                    svec_push(out_sname, substr(rk, rplen, len(rk) - rplen))
+                    rki = svec_len(sf_keys)
+                } else {
+                    rki += 1
+                }
+            }
+        }
+        return t + "(" + arg_code + ")"
+    }
+    // Enum variant Enum.Variant, or variable / obj.field
+    let mut expr_s = t
+    let mut vt = lookup_type(vnames, vtypes, t)
+    let mut cur_sn = lookup_var_sname(vnames, vsnames, t)
+    let mut np = p + 1
+    if np + 1 < tlen and vec_get(tk_kind, np) == 4 and svec_get(tk_text, np) == "." {
+        let fld_tok = svec_get(tk_text, np + 1)
+        let ev_key = "ENUM." + t + "." + fld_tok
+        if find_var_idx(sf_keys, ev_key) >= 0 {
+            expr_s = t + "_" + fld_tok
+            vt = 10
+            cur_sn = t
+            np += 2
+        }
+    }
+    while np + 1 < tlen and vec_get(tk_kind, np) == 4 and svec_get(tk_text, np) == "." {
+        let fn_acc = svec_get(tk_text, np + 1)
+        if np + 2 < tlen and vec_get(tk_kind, np + 2) == 4 and svec_get(tk_text, np + 2) == "(" and cur_sn != "" {
+            let mfull = cur_sn + "__" + fn_acc
+            let mut map = np + 3
+            let mut margs = expr_s
+            while map < tlen and not (vec_get(tk_kind, map) == 4 and svec_get(tk_text, map) == ")") {
+                if vec_get(tk_kind, map) == 4 and svec_get(tk_text, map) == "," { map += 1 continue }
+                vec_set(pos_box, 0, map)
+                let mut matb = vec_new()
+                vec_push(matb, 1)
+                let mut masn = svec_new()
+                let max = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, matb, masn)
+                margs += ", " + max
+                map = vec_get(pos_box, 0)
+            }
+            if map < tlen and vec_get(tk_kind, map) == 4 and svec_get(tk_text, map) == ")" { map += 1 }
+            expr_s = mfull + "(" + margs + ")"
+            vt = lookup_type(fnames, ftypes, mfull)
+            cur_sn = ""
+            np = map
+        } else {
+            expr_s = "(" + expr_s + "." + fn_acc + ")"
+            vt = lookup_field_type(sf_keys, sf_types, cur_sn, fn_acc)
+            np += 2
+        }
+    }
+    vec_set(pos_box, 0, np)
+    vec_set(out_type, 0, vt)
+    if cur_sn != "" {
+        svec_push(out_sname, cur_sn)
+    }
+    return expr_s
+}
+
+fn compile_mul(tk_kind: Vec, tk_text: SVec, pos_box: Vec, vnames: SVec, vtypes: Vec, vsnames: SVec, fnames: SVec, ftypes: Vec, sf_keys: SVec, sf_types: Vec, out_type: Vec, out_sname: SVec) -> str {
+    let tlen = vec_len(tk_kind)
+    let mut lt_box = vec_new()
+    vec_push(lt_box, 1)
+    let mut lhs = compile_atom(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, lt_box, out_sname)
+    let mut lt = vec_get(lt_box, 0)
+    while vec_get(pos_box, 0) < tlen {
+        let p = vec_get(pos_box, 0)
+        let ok = vec_get(tk_kind, p)
+        let ot = svec_get(tk_text, p)
+        if ok != 4 or (ot != "*" and ot != "/" and ot != "%") { break }
+        vec_set(pos_box, 0, p + 1)
+        let mut rt_box = vec_new()
+        vec_push(rt_box, 1)
+        let rhs = compile_atom(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, rt_box, out_sname)
+        let rt = vec_get(rt_box, 0)
+        lhs = "(" + lhs + " " + ot + " " + rhs + ")"
+        if lt == 8 or rt == 8 { lt = 8 } else { lt = 1 }
+    }
+    vec_set(out_type, 0, lt)
+    return lhs
+}
+
+fn compile_add(tk_kind: Vec, tk_text: SVec, pos_box: Vec, vnames: SVec, vtypes: Vec, vsnames: SVec, fnames: SVec, ftypes: Vec, sf_keys: SVec, sf_types: Vec, out_type: Vec, out_sname: SVec) -> str {
+    let tlen = vec_len(tk_kind)
+    let mut lt_box = vec_new()
+    vec_push(lt_box, 1)
+    let mut lhs = compile_mul(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, lt_box, out_sname)
+    let mut lt = vec_get(lt_box, 0)
+    while vec_get(pos_box, 0) < tlen {
+        let p = vec_get(pos_box, 0)
+        let ok = vec_get(tk_kind, p)
+        let ot = svec_get(tk_text, p)
+        if ok != 4 or (ot != "+" and ot != "-") { break }
+        vec_set(pos_box, 0, p + 1)
+        let mut rt_box = vec_new()
+        vec_push(rt_box, 1)
+        let rhs = compile_mul(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, rt_box, out_sname)
+        let rt = vec_get(rt_box, 0)
+        if ot == "+" and (lt == 2 or rt == 2) {
+            lhs = "ti_str_concat(" + lhs + ", " + rhs + ")"
+            lt = 2
+        } else {
+            lhs = "(" + lhs + " " + ot + " " + rhs + ")"
+            if lt == 8 or rt == 8 { lt = 8 } else { lt = 1 }
+        }
+    }
+    vec_set(out_type, 0, lt)
+    return lhs
+}
+
+fn compile_cmp(tk_kind: Vec, tk_text: SVec, pos_box: Vec, vnames: SVec, vtypes: Vec, vsnames: SVec, fnames: SVec, ftypes: Vec, sf_keys: SVec, sf_types: Vec, out_type: Vec, out_sname: SVec) -> str {
+    let tlen = vec_len(tk_kind)
+    let mut lt_box = vec_new()
+    vec_push(lt_box, 1)
+    let mut lhs = compile_add(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, lt_box, out_sname)
+    let mut lt = vec_get(lt_box, 0)
+    while vec_get(pos_box, 0) < tlen {
+        let p = vec_get(pos_box, 0)
+        let ok = vec_get(tk_kind, p)
+        let ot = svec_get(tk_text, p)
+        if ok != 4 or (ot != "==" and ot != "!=" and ot != "<" and ot != "<=" and ot != ">" and ot != ">=") { break }
+        vec_set(pos_box, 0, p + 1)
+        let mut rt_box = vec_new()
+        vec_push(rt_box, 1)
+        let rhs = compile_add(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, rt_box, out_sname)
+        let rt = vec_get(rt_box, 0)
+        if (ot == "==" or ot == "!=") and lt == 2 and rt == 2 {
+            if ot == "==" { lhs = "(strcmp(" + lhs + ", " + rhs + ") == 0)" }
+            else { lhs = "(strcmp(" + lhs + ", " + rhs + ") != 0)" }
+        } else {
+            lhs = "(" + lhs + " " + ot + " " + rhs + ")"
+        }
+        lt = 3
+    }
+    vec_set(out_type, 0, lt)
+    return lhs
+}
+
+fn compile_and(tk_kind: Vec, tk_text: SVec, pos_box: Vec, vnames: SVec, vtypes: Vec, vsnames: SVec, fnames: SVec, ftypes: Vec, sf_keys: SVec, sf_types: Vec, out_type: Vec, out_sname: SVec) -> str {
+    let tlen = vec_len(tk_kind)
+    let mut lt_box = vec_new()
+    vec_push(lt_box, 1)
+    let mut lhs = compile_cmp(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, lt_box, out_sname)
+    let mut lt = vec_get(lt_box, 0)
+    while vec_get(pos_box, 0) < tlen {
+        let p = vec_get(pos_box, 0)
+        let ok = vec_get(tk_kind, p)
+        let ot = svec_get(tk_text, p)
+        if not (ok == 1 and ot == "and") { break }
+        vec_set(pos_box, 0, p + 1)
+        let mut rt_box = vec_new()
+        vec_push(rt_box, 1)
+        let rhs = compile_cmp(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, rt_box, out_sname)
+        lhs = "(" + lhs + " && " + rhs + ")"
+        lt = 3
+    }
+    vec_set(out_type, 0, lt)
+    return lhs
+}
+
+fn compile_expr(tk_kind: Vec, tk_text: SVec, pos_box: Vec, vnames: SVec, vtypes: Vec, vsnames: SVec, fnames: SVec, ftypes: Vec, sf_keys: SVec, sf_types: Vec, out_type: Vec, out_sname: SVec) -> str {
+    let tlen = vec_len(tk_kind)
+    let mut lt_box = vec_new()
+    vec_push(lt_box, 1)
+    let mut lhs = compile_and(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, lt_box, out_sname)
+    let mut lt = vec_get(lt_box, 0)
+    while vec_get(pos_box, 0) < tlen {
+        let p = vec_get(pos_box, 0)
+        let ok = vec_get(tk_kind, p)
+        let ot = svec_get(tk_text, p)
+        if not (ok == 1 and ot == "or") { break }
+        vec_set(pos_box, 0, p + 1)
+        let mut rt_box = vec_new()
+        vec_push(rt_box, 1)
+        let rhs = compile_and(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, rt_box, out_sname)
+        lhs = "(" + lhs + " || " + rhs + ")"
+        lt = 3
+    }
+    vec_set(out_type, 0, lt)
+    return lhs
+}
+
+fn ends_with_ti(p: str) -> bool {
+    let lp = len(p)
+    if lp >= 3 and substr(p, lp - 3, 3) == ".ti" { return true }
+    if lp >= 7 and substr(p, lp - 7, 7) == ".ti.txt" { return true }
+    return false
+}
+
+fn format_titanium(code: str) -> str {
+    let cn = len(code)
+    let mut out = ""
+    let mut ci = 0
+    let mut depth = 0
+    while ci < cn {
+        let lstart = ci
+        while ci < cn and char_at(code, ci) != 10 { ci += 1 }
+        let raw_line = substr(code, lstart, ci - lstart)
+        if ci < cn and char_at(code, ci) == 10 { ci += 1 }
+        let mut t0 = 0
+        let mut t1 = len(raw_line)
+        while t0 < t1 and is_space(char_at(raw_line, t0)) { t0 += 1 }
+        while t1 > t0 and is_space(char_at(raw_line, t1 - 1)) { t1 -= 1 }
+        let trimmed = substr(raw_line, t0, t1 - t0)
+        if len(trimmed) == 0 {
+            out += "\n"
+        } else {
+            let mut indent = depth
+            if char_at(trimmed, 0) == 125 and indent > 0 { indent -= 1 }
+            let mut k = 0
+            while k < indent {
+                out += "    "
+                k += 1
+            }
+            out += trimmed + "\n"
+            let mut j = 0
+            let mut in_q = false
+            while j < len(trimmed) {
+                let ch = char_at(trimmed, j)
+                if ch == 92 and in_q { j += 1 }
+                else if ch == 34 { in_q = (in_q == false) }
+                else if in_q == false {
+                    if ch == 123 { depth += 1 }
+                    else if ch == 125 and depth > 0 { depth -= 1 }
+                }
+                j += 1
+            }
+        }
+    }
+    return out
+}
+
+if args_len() < 2 {
+    print("Usage:")
+    print("  titanium-ti <input.ti>                  (emit C11)")
+    print("  titanium-ti build <input.ti> -o <exe>   (compile native binary)")
+    print("  titanium-ti check <input.ti>            (static check + move warnings)")
+    print("  titanium-ti fmt <input.ti> [--stdout]   (auto-format source file)")
+} else {
+    let mut ti_mode = "build"
+    let mut in_path = ""
+    let mut out_path = ""
+    let mut fmt_stdout = false
+    let a1 = args_get(1)
+    if a1 == "fmt" {
+        ti_mode = "fmt"
+        if args_len() >= 3 { in_path = args_get(2) }
+        if args_len() >= 4 and args_get(3) == "--stdout" { fmt_stdout = true }
+    } else if a1 == "check" {
+        ti_mode = "check"
+        if args_len() >= 3 { in_path = args_get(2) }
+    } else if a1 == "build" {
+        ti_mode = "build"
+        if args_len() >= 3 { in_path = args_get(2) }
+        let mut ai = 3
+        while ai < args_len() {
+            let av = args_get(ai)
+            if av == "-o" and ai + 1 < args_len() {
+                out_path = args_get(ai + 1)
+                ai += 2
+            } else {
+                if len(out_path) == 0 { out_path = av }
+                ai += 1
+            }
+        }
+    } else {
+        in_path = a1
+        let mut ai = 2
+        while ai < args_len() {
+            let av = args_get(ai)
+            if av == "-o" and ai + 1 < args_len() {
+                out_path = args_get(ai + 1)
+                ai += 2
+            } else {
+                if len(out_path) == 0 { out_path = av }
+                ai += 1
+            }
+        }
+    }
+
+    if len(in_path) == 0 {
+        print("Error: missing input .ti file")
+        assert(false, "Missing input file")
+    }
+    if ti_mode == "build" and len(out_path) > 0 and ends_with_ti(out_path) {
+        print("SafetyError: refusing to overwrite source file '" + out_path + "'")
+        assert(false, "Refusing to overwrite source file")
+    }
+
+    if ti_mode == "fmt" {
+        let fsrc = fs_read(in_path)
+        let formatted = format_titanium(fsrc)
+        if fmt_stdout {
+            print(formatted)
+        } else {
+            let fok = fs_write(in_path, formatted)
+            assert(fok, "Failed to write formatted file")
+            print("Formatted:", in_path)
+        }
+    } else {
+    let mut src = fs_read(in_path)
+    // Resolve base directory of in_path for relative imports
+    let mut base_dir = ""
+    let mut bdi = len(in_path) - 1
+    while bdi >= 0 {
+        if char_at(in_path, bdi) == 47 {
+            base_dir = substr(in_path, 0, bdi + 1)
+            bdi = -1
+        } else {
+            bdi -= 1
+        }
+    }
+    let mut imported_files = svec_new()
+    svec_push(imported_files, in_path)
+    let mut imp_pass = 0
+    while imp_pass < 8 {
+        let mut changed_imp = false
+        let mut new_src = ""
+        let mut ri = 0
+        let rlen = len(src)
+        while ri < rlen {
+            let ls = ri
+            while ri < rlen and char_at(src, ri) != 10 { ri += 1 }
+            let rl = substr(src, ls, ri - ls)
+            if ri < rlen and char_at(src, ri) == 10 { ri += 1 }
+            let mut rt0 = 0
+            while rt0 < len(rl) and is_space(char_at(rl, rt0)) { rt0 += 1 }
+            let rtrim = substr(rl, rt0, len(rl) - rt0)
+            if len(rtrim) >= 9 and substr(rtrim, 0, 7) == "import " and char_at(rtrim, 7) == 34 {
+                let mut qe = 8
+                while qe < len(rtrim) and char_at(rtrim, qe) != 34 { qe += 1 }
+                let imp_name = substr(rtrim, 8, qe - 8)
+                let mut imp_path = imp_name
+                if len(base_dir) > 0 and char_at(imp_name, 0) != 47 {
+                    imp_path = base_dir + imp_name
+                }
+                let mut already = false
+                let mut ia = 0
+                while ia < svec_len(imported_files) {
+                    if svec_get(imported_files, ia) == imp_path { already = true }
+                    ia += 1
+                }
+                if already == false {
+                    svec_push(imported_files, imp_path)
+                    let imp_code = fs_read(imp_path)
+                    new_src += imp_code + "\n"
+                    changed_imp = true
+                }
+            } else {
+                new_src += rl + "\n"
+            }
+        }
+        src = new_src
+        if changed_imp == false { imp_pass = 8 }
+        else { imp_pass += 1 }
+    }
+    // Desugar impl Struct { fn method(self, ...) { ... } } -> fn Struct__method(self: Struct, ...)
+    let mut impl_out = ""
+    let mut imi = 0
+    let imlen = len(src)
+    let mut in_impl = false
+    let mut impl_name = ""
+    let mut impl_depth = 0
+    while imi < imlen {
+        let ims = imi
+        while imi < imlen and char_at(src, imi) != 10 { imi += 1 }
+        let iml = substr(src, ims, imi - ims)
+        if imi < imlen and char_at(src, imi) == 10 { imi += 1 }
+        let mut it0 = 0
+        while it0 < len(iml) and is_space(char_at(iml, it0)) { it0 += 1 }
+        let itrim = substr(iml, it0, len(iml) - it0)
+        if in_impl == false and len(itrim) >= 7 and substr(itrim, 0, 5) == "impl " {
+            let mut nm_e = 5
+            while nm_e < len(itrim) and is_alnum(char_at(itrim, nm_e)) { nm_e += 1 }
+            impl_name = substr(itrim, 5, nm_e - 5)
+            in_impl = true
+            impl_depth = 0
+            let mut bi = 0
+            while bi < len(itrim) {
+                if char_at(itrim, bi) == 123 { impl_depth += 1 }
+                else if char_at(itrim, bi) == 125 { impl_depth -= 1 }
+                bi += 1
+            }
+            if impl_depth <= 0 { impl_depth = 1 }
+        } else if in_impl {
+            let mut out_l = iml
+            if impl_depth == 1 and len(itrim) >= 4 and substr(itrim, 0, 3) == "fn " {
+                let mut fne = 3
+                while fne < len(itrim) and is_alnum(char_at(itrim, fne)) { fne += 1 }
+                let mname = substr(itrim, 3, fne - 3)
+                let rest_fn = substr(itrim, fne, len(itrim) - fne)
+                let mut fixed_rest = rest_fn
+                if len(rest_fn) >= 6 and substr(rest_fn, 0, 6) == "(self)" {
+                    fixed_rest = "(self: " + impl_name + ")" + substr(rest_fn, 6, len(rest_fn) - 6)
+                } else if len(rest_fn) >= 6 and substr(rest_fn, 0, 6) == "(self," {
+                    fixed_rest = "(self: " + impl_name + "," + substr(rest_fn, 6, len(rest_fn) - 6)
+                }
+                out_l = "fn " + impl_name + "__" + mname + fixed_rest
+            }
+            let mut bi2 = 0
+            let mut iq2 = false
+            while bi2 < len(itrim) {
+                let ch2 = char_at(itrim, bi2)
+                if ch2 == 92 and iq2 { bi2 += 1 }
+                else if ch2 == 34 { iq2 = (iq2 == false) }
+                else if iq2 == false {
+                    if ch2 == 123 { impl_depth += 1 }
+                    else if ch2 == 125 { impl_depth -= 1 }
+                }
+                bi2 += 1
+            }
+            if impl_depth <= 0 {
+                in_impl = false
+                impl_name = ""
+            } else {
+                impl_out += out_l + "\n"
+            }
+        } else {
+            impl_out += iml + "\n"
+        }
+    }
+    src = impl_out
+    let n = len(src)
+
+    // Line-tracked lexer
+    // Kinds: 1=IDENT, 2=INT, 3=STR, 4=OP/PUNCT, 5=FLOAT
+    let mut tk_kind = vec_new()
+    let mut tk_text = svec_new()
+    let mut tk_line = vec_new()
+    let mut line = 1
+    let mut i = 0
+    while i < n {
+        let c = char_at(src, i)
+        if c == 10 {
+            line += 1
+            i += 1
+        } else if is_space(c) {
+            i += 1
+        } else if c == 47 and i + 1 < n and char_at(src, i + 1) == 47 {
+            while i < n and char_at(src, i) != 10 {
+                i += 1
+            }
+        } else if is_alpha(c) {
+            let start = i
+            while i < n and is_alnum(char_at(src, i)) {
+                i += 1
+            }
+            vec_push(tk_kind, 1)
+            svec_push(tk_text, substr(src, start, i - start))
+            vec_push(tk_line, line)
+        } else if is_digit(c) {
+            let start = i
+            while i < n and is_digit(char_at(src, i)) {
+                i += 1
+            }
+            let mut is_fl = false
+            if i + 1 < n and char_at(src, i) == 46 and is_digit(char_at(src, i + 1)) {
+                is_fl = true
+                i += 1
+                while i < n and is_digit(char_at(src, i)) {
+                    i += 1
+                }
+            }
+            if is_fl { vec_push(tk_kind, 5) }
+            else { vec_push(tk_kind, 2) }
+            svec_push(tk_text, substr(src, start, i - start))
+            vec_push(tk_line, line)
+        } else if c == 34 {
+            let sl = line
+            i += 1
+            let start = i
+            while i < n and char_at(src, i) != 34 {
+                if char_at(src, i) == 10 { line += 1 }
+                if char_at(src, i) == 92 and i + 1 < n {
+                    i += 2
+                } else {
+                    i += 1
+                }
+            }
+            vec_push(tk_kind, 3)
+            svec_push(tk_text, substr(src, start, i - start))
+            vec_push(tk_line, sl)
+            if i < n { i += 1 }
+        } else {
+            let ch = chr(c)
+            let mut op = ch
+            if i + 2 < n and c == 46 and char_at(src, i + 1) == 46 and char_at(src, i + 2) == 61 {
+                op = "..="
+                i += 2
+            } else if i + 1 < n and c == 46 and char_at(src, i + 1) == 46 {
+                op = ".."
+                i += 1
+            } else if i + 1 < n {
+                let c2 = char_at(src, i + 1)
+                if c2 == 61 and (c == 61 or c == 33 or c == 60 or c == 62 or c == 43 or c == 45) {
+                    op = ch + "="
+                    i += 1
+                } else if c == 45 and c2 == 62 {
+                    op = "->"
+                    i += 1
+                } else if c == 61 and c2 == 62 {
+                    op = "=>"
+                    i += 1
+                }
+            }
+            vec_push(tk_kind, 4)
+            svec_push(tk_text, op)
+            vec_push(tk_line, line)
+            i += 1
+        }
+    }
+
+    // Pass 1: collect function return types + struct fields
+    let tlen = vec_len(tk_kind)
+    let mut fnames = svec_new()
+    let mut ftypes = vec_new()
+    let mut farities = vec_new()
+    let mut sf_keys = svec_new()
+    let mut sf_types = vec_new()
+    let mut si = 0
+    while si < tlen {
+        if vec_get(tk_kind, si) == 1 and svec_get(tk_text, si) == "fn" {
+            let fname = svec_get(tk_text, si + 1)
+            let mut sp = si + 3
+            let mut arity_cnt = 0
+            while sp < tlen and not (vec_get(tk_kind, sp) == 4 and svec_get(tk_text, sp) == ")") {
+                if vec_get(tk_kind, sp) == 4 and svec_get(tk_text, sp) == "," {
+                    sp += 1
+                    continue
+                }
+                arity_cnt += 1
+                sp += 3
+            }
+            let mut rt_name = "void"
+            if sp + 2 < tlen and svec_get(tk_text, sp + 1) == "->" {
+                rt_name = svec_get(tk_text, sp + 2)
+            }
+            svec_push(fnames, fname)
+            let rtag = ti_type_tag(rt_name)
+            vec_push(ftypes, rtag)
+            vec_push(farities, arity_cnt)
+            if rtag == 7 {
+                svec_push(sf_keys, "RET." + fname + ":" + rt_name)
+                vec_push(sf_types, 7)
+            }
+        } else if vec_get(tk_kind, si) == 1 and svec_get(tk_text, si) == "struct" {
+            let reg_sn = svec_get(tk_text, si + 1)
+            let mut ssp = si + 3
+            while ssp < tlen and not (vec_get(tk_kind, ssp) == 4 and svec_get(tk_text, ssp) == "}") {
+                let sfld = svec_get(tk_text, ssp)
+                let sfty = svec_get(tk_text, ssp + 2)
+                svec_push(sf_keys, reg_sn + "." + sfld)
+                vec_push(sf_types, ti_type_tag(sfty))
+                ssp += 3
+                if ssp < tlen and vec_get(tk_kind, ssp) == 4 and svec_get(tk_text, ssp) == "," { ssp += 1 }
+            }
+        } else if vec_get(tk_kind, si) == 1 and svec_get(tk_text, si) == "enum" {
+            let reg_en = svec_get(tk_text, si + 1)
+            let mut esp = si + 3
+            while esp < tlen and not (vec_get(tk_kind, esp) == 4 and svec_get(tk_text, esp) == "}") {
+                let evar = svec_get(tk_text, esp)
+                if vec_get(tk_kind, esp) == 1 {
+                    svec_push(sf_keys, "ENUM." + reg_en + "." + evar)
+                    vec_push(sf_types, 10)
+                }
+                esp += 1
+                if esp < tlen and vec_get(tk_kind, esp) == 4 and svec_get(tk_text, esp) == "," { esp += 1 }
+            }
+        }
+        si += 1
+    }
+
+    // Pass 1b: emit forward declarations for user functions & extern fn
+    let mut fwd_out = ""
+    let mut fi = 0
+    while fi < tlen {
+        let fk = vec_get(tk_kind, fi)
+        let ft = svec_get(tk_text, fi)
+        if fk == 1 and ft == "fn" {
+            let is_ext = fi > 0 and vec_get(tk_kind, fi - 1) == 1 and svec_get(tk_text, fi - 1) == "extern"
+            let dfname = svec_get(tk_text, fi + 1)
+            let mut dfp = fi + 3
+            let mut dparams = ""
+            let mut dpc = 0
+            while dfp < tlen and not (vec_get(tk_kind, dfp) == 4 and svec_get(tk_text, dfp) == ")") {
+                if vec_get(tk_kind, dfp) == 4 and svec_get(tk_text, dfp) == "," { dfp += 1 continue }
+                let dpn = svec_get(tk_text, dfp)
+                let dpt = svec_get(tk_text, dfp + 2)
+                if dpc > 0 { dparams += ", " }
+                dparams += ti_type_to_c(dpt) + " " + dpn
+                dpc += 1
+                dfp += 3
+            }
+            if dpc == 0 { dparams = "void" }
+            let mut drt = "void"
+            dfp += 1
+            if dfp + 1 < tlen and svec_get(tk_text, dfp) == "->" {
+                drt = svec_get(tk_text, dfp + 1)
+            }
+            if is_ext {
+                fwd_out += "extern " + ti_type_to_c(drt) + " " + dfname + "(" + dparams + ");\n"
+            } else {
+                fwd_out += "static " + ti_type_to_c(drt) + " " + dfname + "(" + dparams + ");\n"
+            }
+        }
+        fi += 1
+    }
+    fwd_out += "\n"
+
+    // Pass 2: compile with static mutability & undefined-variable checking
+    let mut struct_out = ""
+    let mut fn_out = ""
+    let mut main_out = ""
+    let mut err_count = 0
+    let mut warn_count = 0
+    let mut decl_vnames = svec_new()
+    let mut decl_vlines = vec_new()
+    let mut decl_vpos = vec_new()
+    let mut in_fn = false
+    let mut fn_defers = svec_new()
+    let mut main_defers = svec_new()
+    let mut test_depth_stack = vec_new()
+    let mut test_names_stack = svec_new()
+    let mut cur_depth = 0
+    let mut fn_depth = 0
+    let mut vnames = svec_new()
+    let mut vtypes = vec_new()
+    let mut vmut = vec_new()
+    let mut vsnames = svec_new()
+    let mut main_vnames = svec_new()
+    let mut main_vtypes = vec_new()
+    let mut main_vmut = vec_new()
+    let mut main_vsnames = svec_new()
+    let mut pos_box = vec_new()
+    vec_push(pos_box, 0)
+
+    while vec_get(pos_box, 0) < tlen {
+        let p = vec_get(pos_box, 0)
+        let k = vec_get(tk_kind, p)
+        let t = svec_get(tk_text, p)
+        let cur_ln = vec_get(tk_line, p)
+
+        if k == 1 and t == "enum" {
+            let ename = svec_get(tk_text, p + 1)
+            let mut ep_i = p + 3
+            let mut edef = "typedef enum {\n"
+            let mut ev_idx = 0
+            while ep_i < tlen and not (vec_get(tk_kind, ep_i) == 4 and svec_get(tk_text, ep_i) == "}") {
+                if vec_get(tk_kind, ep_i) == 4 and svec_get(tk_text, ep_i) == "," { ep_i += 1 continue }
+                let evn = svec_get(tk_text, ep_i)
+                edef += "    " + ename + "_" + evn + " = " + int_to_str(ev_idx) + ",\n"
+                ev_idx += 1
+                ep_i += 1
+            }
+            edef += "} " + ename + ";\n\n"
+            struct_out += edef
+            vec_set(pos_box, 0, ep_i + 1)
+        } else if k == 1 and t == "struct" {
+            let sname = svec_get(tk_text, p + 1)
+            let mut sp2 = p + 3
+            let mut sdef = "typedef struct {\n"
+            while sp2 < tlen and not (vec_get(tk_kind, sp2) == 4 and svec_get(tk_text, sp2) == "}") {
+                let fld = svec_get(tk_text, sp2)
+                let fty = svec_get(tk_text, sp2 + 2)
+                sdef += "    " + ti_type_to_c(fty) + " " + fld + ";\n"
+                sp2 += 3
+                if sp2 < tlen and vec_get(tk_kind, sp2) == 4 and svec_get(tk_text, sp2) == "," { sp2 += 1 }
+            }
+            sdef += "} " + sname + ";\n\n"
+            struct_out += sdef
+            vec_set(pos_box, 0, sp2 + 1)
+        } else if k == 1 and t == "extern" {
+            // Skip extern fn declaration (already emitted in fwd_out)
+            let mut ep_sk = p + 2
+            while ep_sk < tlen and not (vec_get(tk_kind, ep_sk) == 4 and svec_get(tk_text, ep_sk) == ")") {
+                ep_sk += 1
+            }
+            ep_sk += 1
+            if ep_sk + 1 < tlen and svec_get(tk_text, ep_sk) == "->" {
+                ep_sk += 2
+            }
+            vec_set(pos_box, 0, ep_sk)
+        } else if k == 1 and t == "fn" and in_fn == false {
+            in_fn = true
+            fn_depth = 0
+            vnames = svec_new()
+            vtypes = vec_new()
+            vmut = vec_new()
+            vsnames = svec_new()
+            let fname = svec_get(tk_text, p + 1)
+            let mut fp = p + 3
+            let mut params = ""
+            let mut pc = 0
+            while fp < tlen and not (vec_get(tk_kind, fp) == 4 and svec_get(tk_text, fp) == ")") {
+                if vec_get(tk_kind, fp) == 4 and svec_get(tk_text, fp) == "," { fp += 1 continue }
+                let pn = svec_get(tk_text, fp)
+                let pt = svec_get(tk_text, fp + 2)
+                svec_push(vnames, pn)
+                vec_push(vtypes, ti_type_tag(pt))
+                vec_push(vmut, 0)
+                svec_push(vsnames, pt)
+                if pc > 0 { params += ", " }
+                params += ti_type_to_c(pt) + " " + pn
+                pc += 1
+                fp += 3
+            }
+            if pc == 0 { params = "void" }
+            let mut rt_s = "void"
+            fp += 1
+            if fp + 1 < tlen and svec_get(tk_text, fp) == "->" {
+                rt_s = svec_get(tk_text, fp + 1)
+                fp += 2
+            }
+            if fp < tlen and vec_get(tk_kind, fp) == 4 and svec_get(tk_text, fp) == "{" {
+                fp += 1
+                fn_depth = 1
+            }
+            fn_out += "static " + ti_type_to_c(rt_s) + " " + fname + "(" + params + ") {\n"
+            vec_set(pos_box, 0, fp)
+        } else {
+            let mut line_c = ""
+            let mut handled = false
+            if k == 4 and t == "}" {
+                handled = true
+                vec_set(pos_box, 0, p + 1)
+                if in_fn {
+                    fn_depth -= 1
+                    if fn_depth == 0 {
+                        let mut di = svec_len(fn_defers) - 1
+                        while di >= 0 {
+                            fn_out += svec_get(fn_defers, di)
+                            di -= 1
+                        }
+                        fn_defers = svec_new()
+                        fn_out += "}\n\n"
+                        in_fn = false
+                        vnames = main_vnames
+                        vtypes = main_vtypes
+                        vmut = main_vmut
+                        vsnames = main_vsnames
+                    } else {
+                        line_c = "    }\n"
+                    }
+                } else {
+                    if vec_len(test_depth_stack) > 0 and vec_get(test_depth_stack, vec_len(test_depth_stack) - 1) == cur_depth {
+                        let tname_done = svec_get(test_names_stack, svec_len(test_names_stack) - 1)
+                        let mut new_tds = vec_new()
+                        let mut new_tns = svec_new()
+                        let mut ti_k = 0
+                        while ti_k < vec_len(test_depth_stack) - 1 {
+                            vec_push(new_tds, vec_get(test_depth_stack, ti_k))
+                            svec_push(new_tns, svec_get(test_names_stack, ti_k))
+                            ti_k += 1
+                        }
+                        test_depth_stack = new_tds
+                        test_names_stack = new_tns
+                        line_c = "    printf(\"  [PASS] %s\\n\", \"" + tname_done + "\");\n    }\n"
+                    } else {
+                        line_c = "    }\n"
+                    }
+                    if cur_depth > 0 { cur_depth -= 1 }
+                }
+            } else if k == 4 and t == "{" {
+                handled = true
+                vec_set(pos_box, 0, p + 1)
+                if in_fn { fn_depth += 1 }
+                else { cur_depth += 1 }
+                line_c = "    {\n"
+            } else if k == 1 and t == "test" and p + 2 < tlen and vec_get(tk_kind, p + 1) == 3 and vec_get(tk_kind, p + 2) == 4 and svec_get(tk_text, p + 2) == "{" {
+                handled = true
+                let tname = svec_get(tk_text, p + 1)
+                cur_depth += 1
+                vec_push(test_depth_stack, cur_depth)
+                svec_push(test_names_stack, tname)
+                vec_set(pos_box, 0, p + 3)
+                line_c = "    {\n"
+            } else if k == 1 and t == "defer" {
+                handled = true
+                let mut dp = p + 1
+                if dp < tlen and vec_get(tk_kind, dp) == 4 and svec_get(tk_text, dp) == "{" { dp += 1 }
+                let mut dcode = ""
+                let mut ddepth = 1
+                vec_set(pos_box, 0, dp)
+                while vec_get(pos_box, 0) < tlen and ddepth > 0 {
+                    let curp = vec_get(pos_box, 0)
+                    let dk = vec_get(tk_kind, curp)
+                    let dt = svec_get(tk_text, curp)
+                    if dk == 4 and dt == "}" {
+                        ddepth -= 1
+                        vec_set(pos_box, 0, curp + 1)
+                    } else if dk == 4 and dt == "{" {
+                        ddepth += 1
+                        vec_set(pos_box, 0, curp + 1)
+                    } else if dk == 1 and dt == "print" and curp + 1 < tlen and vec_get(tk_kind, curp + 1) == 4 and svec_get(tk_text, curp + 1) == "(" {
+                        vec_set(pos_box, 0, curp + 2)
+                        let mut pfmts = ""
+                        let mut pargs = ""
+                        let mut pcnt = 0
+                        while vec_get(pos_box, 0) < tlen and not (vec_get(tk_kind, vec_get(pos_box, 0)) == 4 and svec_get(tk_text, vec_get(pos_box, 0)) == ")") {
+                            let mut ptb = vec_new()
+                            vec_push(ptb, 1)
+                            let mut psn = svec_new()
+                            let px = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, ptb, psn)
+                            let pty = vec_get(ptb, 0)
+                            if pcnt > 0 { pfmts += " " }
+                            if pty == 2 { pfmts += "%s" pargs += ", " + px }
+                            else if pty == 3 { pfmts += "%s" pargs += ", (" + px + " ? \"true\" : \"false\")" }
+                            else if pty == 8 { pfmts += "%g" pargs += ", " + px }
+                            else { pfmts += "%\" PRId64 \"" pargs += ", " + px }
+                            pcnt += 1
+                            let pp2 = vec_get(pos_box, 0)
+                            if pp2 < tlen and vec_get(tk_kind, pp2) == 4 and svec_get(tk_text, pp2) == "," {
+                                vec_set(pos_box, 0, pp2 + 1)
+                            }
+                        }
+                        if vec_get(pos_box, 0) < tlen and svec_get(tk_text, vec_get(pos_box, 0)) == ")" {
+                            vec_set(pos_box, 0, vec_get(pos_box, 0) + 1)
+                        }
+                        dcode += "    printf(\"" + pfmts + "\\n\"" + pargs + ");\n"
+                    } else {
+                        let mut dtb = vec_new()
+                        vec_push(dtb, 1)
+                        let mut dsn = svec_new()
+                        let dx = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, dtb, dsn)
+                        dcode += "    " + dx + ";\n"
+                    }
+                }
+                if in_fn { svec_push(fn_defers, dcode) }
+                else { svec_push(main_defers, dcode) }
+            } else if k == 1 and (t == "let" or t == "const") {
+                handled = true
+                let mut lp = p + 1
+                let mut is_m = 0
+                if lp < tlen and svec_get(tk_text, lp) == "mut" {
+                    is_m = 1
+                    lp += 1
+                }
+                let vn = svec_get(tk_text, lp)
+                lp += 2
+                vec_set(pos_box, 0, lp)
+                let mut lt_b = vec_new()
+                vec_push(lt_b, 1)
+                let mut sn_b = svec_new()
+                let rhs = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, lt_b, sn_b)
+                let ltt = vec_get(lt_b, 0)
+                let mut sn_val = ""
+                if lp + 1 < tlen and vec_get(tk_kind, lp) == 1 and vec_get(tk_kind, lp + 1) == 4 and svec_get(tk_text, lp + 1) == "{" {
+                    sn_val = svec_get(tk_text, lp)
+                } else if lp + 1 < tlen and vec_get(tk_kind, lp) == 1 and vec_get(tk_kind, lp + 1) == 4 and svec_get(tk_text, lp + 1) == "(" {
+                    let cfn = svec_get(tk_text, lp)
+                    let rpref2 = "RET." + cfn + ":"
+                    let rplen2 = len(rpref2)
+                    let mut rki2 = 0
+                    while rki2 < svec_len(sf_keys) {
+                        let rk2 = svec_get(sf_keys, rki2)
+                        if len(rk2) > rplen2 and substr(rk2, 0, rplen2) == rpref2 {
+                            sn_val = substr(rk2, rplen2, len(rk2) - rplen2)
+                            rki2 = svec_len(sf_keys)
+                        } else {
+                            rki2 += 1
+                        }
+                    }
+                } else if svec_len(sn_b) > 0 {
+                    sn_val = svec_get(sn_b, 0)
+                }
+                let mut ltt_eff = ltt
+                if sn_val != "" { ltt_eff = 7 }
+                let mut ct = "int64_t"
+                if ltt == 2 { ct = "const char *" }
+                else if ltt == 3 { ct = "bool" }
+                else if ltt == 4 { ct = "TiVec_i64" }
+                else if ltt == 5 { ct = "TiSVec" }
+                else if ltt == 8 { ct = "double" }
+                else if ltt == 9 { ct = "TiResult" }
+                else if ltt == 11 { ct = "TiOption" }
+                else if ltt == 12 { ct = "TiMap" }
+                else if ltt_eff == 7 and sn_val != "" { ct = sn_val }
+                if in_fn {
+                    svec_push(vnames, vn)
+                    vec_push(vtypes, ltt)
+                    vec_push(vmut, is_m)
+                    svec_push(vsnames, sn_val)
+                } else {
+                    svec_push(main_vnames, vn)
+                    vec_push(main_vtypes, ltt)
+                    vec_push(main_vmut, is_m)
+                    svec_push(main_vsnames, sn_val)
+                    vnames = main_vnames
+                    vtypes = main_vtypes
+                    vmut = main_vmut
+                    vsnames = main_vsnames
+                }
+                if len(vn) > 0 and char_at(vn, 0) != 95 {
+                    let mut vn_pos = p + 1
+                    if vn_pos < tlen and svec_get(tk_text, vn_pos) == "mut" { vn_pos += 1 }
+                    svec_push(decl_vnames, vn)
+                    vec_push(decl_vlines, cur_ln)
+                    vec_push(decl_vpos, vn_pos)
+                }
+                line_c = "    " + ct + " " + vn + " = " + rhs + ";\n"
+            } else if k == 1 and t == "return" {
+                handled = true
+                let rp = p + 1
+                if rp >= tlen or is_expr_end(vec_get(tk_kind, rp), svec_get(tk_text, rp)) {
+                    vec_set(pos_box, 0, rp)
+                    let mut rd_v = ""
+                    if in_fn {
+                        let mut di_v = svec_len(fn_defers) - 1
+                        while di_v >= 0 { rd_v += svec_get(fn_defers, di_v) di_v -= 1 }
+                    }
+                    line_c = rd_v + "    return;\n"
+                } else {
+                    vec_set(pos_box, 0, rp)
+                    let mut rt_b = vec_new()
+                    vec_push(rt_b, 1)
+                    let mut rsn = svec_new()
+                    let rx = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, rt_b, rsn)
+                    let mut rd_e = ""
+                    if in_fn {
+                        let mut di_e = svec_len(fn_defers) - 1
+                        while di_e >= 0 { rd_e += svec_get(fn_defers, di_e) di_e -= 1 }
+                    }
+                    line_c = rd_e + "    return " + rx + ";\n"
+                }
+                let after_rp = vec_get(pos_box, 0)
+                if after_rp < tlen and not (vec_get(tk_kind, after_rp) == 4 and svec_get(tk_text, after_rp) == "}") {
+                    let nxt_t = svec_get(tk_text, after_rp)
+                    if nxt_t != "else" {
+                        print("warning[UnreachableCode] (line " + int_to_str(vec_get(tk_line, after_rp)) + "): unreachable statement after return")
+                        warn_count += 1
+                    }
+                }
+            } else if k == 1 and t == "break" {
+                handled = true
+                vec_set(pos_box, 0, p + 1)
+                line_c = "    break;\n"
+            } else if k == 1 and t == "continue" {
+                handled = true
+                vec_set(pos_box, 0, p + 1)
+                line_c = "    continue;\n"
+            } else if k == 1 and t == "for" {
+                handled = true
+                let fvar = svec_get(tk_text, p + 1)
+                // skip 'in'
+                vec_set(pos_box, 0, p + 3)
+                let mut fr_b = vec_new()
+                vec_push(fr_b, 1)
+                let mut frsn = svec_new()
+                let fstart = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, fr_b, frsn)
+                let fp_mid = vec_get(pos_box, 0)
+                let mut f_cmp = " < "
+                if fp_mid < tlen and svec_get(tk_text, fp_mid) == "..=" { f_cmp = " <= " }
+                vec_set(pos_box, 0, fp_mid + 1)
+                let mut fe_b = vec_new()
+                vec_push(fe_b, 1)
+                let mut fesn = svec_new()
+                let fend = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, fe_b, fesn)
+                let fp_br = vec_get(pos_box, 0)
+                if fp_br < tlen and vec_get(tk_kind, fp_br) == 4 and svec_get(tk_text, fp_br) == "{" {
+                    vec_set(pos_box, 0, fp_br + 1)
+                    if in_fn { fn_depth += 1 }
+                }
+                if in_fn {
+                    svec_push(vnames, fvar)
+                    vec_push(vtypes, 1)
+                    vec_push(vmut, 0)
+                    svec_push(vsnames, "")
+                } else {
+                    svec_push(main_vnames, fvar)
+                    vec_push(main_vtypes, 1)
+                    vec_push(main_vmut, 0)
+                    svec_push(main_vsnames, "")
+                    vnames = main_vnames
+                    vtypes = main_vtypes
+                    vmut = main_vmut
+                    vsnames = main_vsnames
+                }
+                if in_fn == false { cur_depth += 1 }
+                line_c = "    for (int64_t " + fvar + " = " + fstart + "; " + fvar + f_cmp + fend + "; " + fvar + "++) {\n"
+            } else if k == 1 and t == "if" {
+                handled = true
+                vec_set(pos_box, 0, p + 1)
+                let mut it_b = vec_new()
+                vec_push(it_b, 1)
+                let mut isn = svec_new()
+                let ic = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, it_b, isn)
+                let ip2 = vec_get(pos_box, 0)
+                if ip2 < tlen and vec_get(tk_kind, ip2) == 4 and svec_get(tk_text, ip2) == "{" { vec_set(pos_box, 0, ip2 + 1) if in_fn { fn_depth += 1 } }
+                if in_fn == false { cur_depth += 1 }
+                line_c = "    if (" + ic + ") {\n"
+            } else if k == 1 and t == "else" {
+                handled = true
+                let ep = p + 1
+                if ep < tlen and svec_get(tk_text, ep) == "if" {
+                    vec_set(pos_box, 0, ep + 1)
+                    let mut et_b = vec_new()
+                    vec_push(et_b, 1)
+                    let mut esn = svec_new()
+                    let ec = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, et_b, esn)
+                    let ep2 = vec_get(pos_box, 0)
+                    if ep2 < tlen and vec_get(tk_kind, ep2) == 4 and svec_get(tk_text, ep2) == "{" { vec_set(pos_box, 0, ep2 + 1) if in_fn { fn_depth += 1 } }
+                    line_c = "    else if (" + ec + ") {\n"
+                } else {
+                    if ep < tlen and vec_get(tk_kind, ep) == 4 and svec_get(tk_text, ep) == "{" { vec_set(pos_box, 0, ep + 1) if in_fn { fn_depth += 1 } }
+                    else { vec_set(pos_box, 0, ep) }
+                    line_c = "    else {\n"
+                }
+            } else if k == 1 and t == "match" {
+                handled = true
+                vec_set(pos_box, 0, p + 1)
+                let mut mt_b = vec_new()
+                vec_push(mt_b, 1)
+                let mut msn = svec_new()
+                let mexpr = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, mt_b, msn)
+                let mty = vec_get(mt_b, 0)
+                let mut mp = vec_get(pos_box, 0)
+                if mp < tlen and vec_get(tk_kind, mp) == 4 and svec_get(tk_text, mp) == "{" {
+                    mp += 1
+                }
+                let mut m_first = true
+                let mut m_code = ""
+                if mty == 9 { m_code += "    { TiResult _ti_m = " + mexpr + ";\n" }
+                else if mty == 11 { m_code += "    { TiOption _ti_m = " + mexpr + ";\n" }
+                else if mty == 2 { m_code += "    { const char *_ti_m = " + mexpr + ";\n" }
+                else { m_code += "    { int64_t _ti_m = (int64_t)(" + mexpr + ");\n" }
+                while mp < tlen and not (vec_get(tk_kind, mp) == 4 and svec_get(tk_text, mp) == "}") {
+                    if vec_get(tk_kind, mp) == 4 and svec_get(tk_text, mp) == "," { mp += 1 continue }
+                    let mut is_wild = false
+                    let mut pat_c = ""
+                    let mut bind_name = ""
+                    let mut bind_c = ""
+                    if vec_get(tk_kind, mp) == 1 and svec_get(tk_text, mp) == "_" {
+                        is_wild = true
+                        mp += 1
+                    } else if mty == 9 and vec_get(tk_kind, mp) == 1 and svec_get(tk_text, mp) == "Ok" {
+                        pat_c = "_ti_m.is_ok"
+                        mp += 1
+                        if mp + 2 < tlen and svec_get(tk_text, mp) == "(" and svec_get(tk_text, mp + 2) == ")" {
+                            bind_name = svec_get(tk_text, mp + 1)
+                            bind_c = "        const char *" + bind_name + " = _ti_m.ok;\n"
+                            mp += 3
+                        }
+                    } else if mty == 9 and vec_get(tk_kind, mp) == 1 and svec_get(tk_text, mp) == "Err" {
+                        pat_c = "!_ti_m.is_ok"
+                        mp += 1
+                        if mp + 2 < tlen and svec_get(tk_text, mp) == "(" and svec_get(tk_text, mp + 2) == ")" {
+                            bind_name = svec_get(tk_text, mp + 1)
+                            bind_c = "        const char *" + bind_name + " = _ti_m.err;\n"
+                            mp += 3
+                        }
+                    } else if mty == 11 and vec_get(tk_kind, mp) == 1 and svec_get(tk_text, mp) == "Some" {
+                        pat_c = "_ti_m.is_some"
+                        mp += 1
+                        if mp + 2 < tlen and svec_get(tk_text, mp) == "(" and svec_get(tk_text, mp + 2) == ")" {
+                            bind_name = svec_get(tk_text, mp + 1)
+                            bind_c = "        const char *" + bind_name + " = _ti_m.val;\n"
+                            mp += 3
+                        }
+                    } else if mty == 11 and vec_get(tk_kind, mp) == 1 and svec_get(tk_text, mp) == "None" {
+                        pat_c = "!_ti_m.is_some"
+                        mp += 1
+                    } else if vec_get(tk_kind, mp) == 3 {
+                        pat_c = "strcmp(_ti_m, \"" + svec_get(tk_text, mp) + "\") == 0"
+                        mp += 1
+                    } else if vec_get(tk_kind, mp) == 2 {
+                        pat_c = "_ti_m == ((int64_t)" + svec_get(tk_text, mp) + ")"
+                        mp += 1
+                    } else if mp + 2 < tlen and vec_get(tk_kind, mp + 1) == 4 and svec_get(tk_text, mp + 1) == "." {
+                        pat_c = "_ti_m == ((int64_t)" + svec_get(tk_text, mp) + "_" + svec_get(tk_text, mp + 2) + ")"
+                        mp += 3
+                    } else {
+                        pat_c = "_ti_m == ((int64_t)" + svec_get(tk_text, mp) + ")"
+                        mp += 1
+                    }
+                    if mp < tlen and svec_get(tk_text, mp) == "=>" { mp += 1 }
+                    if is_wild {
+                        m_code += "    else {\n"
+                    } else if m_first {
+                        m_code += "    if (" + pat_c + ") {\n"
+                        m_first = false
+                    } else {
+                        m_code += "    else if (" + pat_c + ") {\n"
+                    }
+                    if len(bind_c) > 0 {
+                        m_code += bind_c
+                        svec_push(vnames, bind_name)
+                        vec_push(vtypes, 2)
+                        vec_push(vmut, 0)
+                        svec_push(vsnames, "")
+                    }
+                    // Parse braced arm { ... } or single print(...) / return ...
+                    if mp < tlen and vec_get(tk_kind, mp) == 4 and svec_get(tk_text, mp) == "{" {
+                        mp += 1
+                        while mp < tlen and not (vec_get(tk_kind, mp) == 4 and svec_get(tk_text, mp) == "}") {
+                            if vec_get(tk_kind, mp) == 1 and svec_get(tk_text, mp) == "print" {
+                                let mut app = mp + 2
+                                let mut afmt = ""
+                                let mut aargs = ""
+                                let mut af = true
+                                while app < tlen and not (vec_get(tk_kind, app) == 4 and svec_get(tk_text, app) == ")") {
+                                    if vec_get(tk_kind, app) == 4 and svec_get(tk_text, app) == "," { app += 1 continue }
+                                    vec_set(pos_box, 0, app)
+                                    let mut apt = vec_new()
+                                    vec_push(apt, 1)
+                                    let mut apsn = svec_new()
+                                    let apx = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, apt, apsn)
+                                    app = vec_get(pos_box, 0)
+                                    let apty = vec_get(apt, 0)
+                                    if af == false { afmt += " " }
+                                    af = false
+                                    if apty == 2 { afmt += "%s" aargs += ", " + apx }
+                                    else if apty == 3 { afmt += "%s" aargs += ", (" + apx + " ? \"true\" : \"false\")" }
+                                    else if apty == 8 { afmt += "%g" aargs += ", " + apx }
+                                    else { afmt += "%\" PRId64 \"" aargs += ", " + apx }
+                                }
+                                if app < tlen and vec_get(tk_kind, app) == 4 and svec_get(tk_text, app) == ")" { app += 1 }
+                                m_code += "        printf(\"" + afmt + "\\n\"" + aargs + ");\n"
+                                mp = app
+                            } else if vec_get(tk_kind, mp) == 1 and svec_get(tk_text, mp) == "return" {
+                                vec_set(pos_box, 0, mp + 1)
+                                let mut rpt = vec_new()
+                                vec_push(rpt, 1)
+                                let mut rpsn = svec_new()
+                                let rpx = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, rpt, rpsn)
+                                m_code += "        return " + rpx + ";\n"
+                                mp = vec_get(pos_box, 0)
+                            } else if vec_get(tk_kind, mp) == 1 and mp + 1 < tlen and (svec_get(tk_text, mp + 1) == "=" or svec_get(tk_text, mp + 1) == "+=") {
+                                let at = svec_get(tk_text, mp)
+                                let aop2 = svec_get(tk_text, mp + 1)
+                                vec_set(pos_box, 0, mp + 2)
+                                let mut vpt = vec_new()
+                                vec_push(vpt, 1)
+                                let mut vpsn = svec_new()
+                                let vpx = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, vpt, vpsn)
+                                m_code += "        " + at + " " + aop2 + " " + vpx + ";\n"
+                                mp = vec_get(pos_box, 0)
+                            } else {
+                                mp += 1
+                            }
+                        }
+                        if mp < tlen and vec_get(tk_kind, mp) == 4 and svec_get(tk_text, mp) == "}" { mp += 1 }
+                    }
+                    m_code += "    }\n"
+                }
+                if mp < tlen and vec_get(tk_kind, mp) == 4 and svec_get(tk_text, mp) == "}" { mp += 1 }
+                m_code += "    }\n"
+                vec_set(pos_box, 0, mp)
+                line_c = m_code
+            } else if k == 1 and t == "while" {
+                handled = true
+                vec_set(pos_box, 0, p + 1)
+                let mut wt_b = vec_new()
+                vec_push(wt_b, 1)
+                let mut wsn = svec_new()
+                let wc = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, wt_b, wsn)
+                let wp2 = vec_get(pos_box, 0)
+                if wp2 < tlen and vec_get(tk_kind, wp2) == 4 and svec_get(tk_text, wp2) == "{" { vec_set(pos_box, 0, wp2 + 1) if in_fn { fn_depth += 1 } }
+                if in_fn == false { cur_depth += 1 }
+                line_c = "    while (" + wc + ") {\n"
+            } else if k == 1 and t == "print" {
+                handled = true
+                let mut pp = p + 2
+                let mut fmt = ""
+                let mut pargs = ""
+                let mut pfirst = true
+                while pp < tlen and not (vec_get(tk_kind, pp) == 4 and svec_get(tk_text, pp) == ")") {
+                    if vec_get(tk_kind, pp) == 4 and svec_get(tk_text, pp) == "," { pp += 1 continue }
+                    vec_set(pos_box, 0, pp)
+                    let mut pt_b = vec_new()
+                    vec_push(pt_b, 1)
+                    let mut psn = svec_new()
+                    let px = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, pt_b, psn)
+                    pp = vec_get(pos_box, 0)
+                    let pty = vec_get(pt_b, 0)
+                    if pfirst == false { fmt += " " }
+                    pfirst = false
+                    if pty == 2 { fmt += "%s" pargs += ", " + px }
+                    else if pty == 3 { fmt += "%s" pargs += ", (" + px + " ? \"true\" : \"false\")" }
+                    else if pty == 8 { fmt += "%g" pargs += ", " + px }
+                    else { fmt += "%\" PRId64 \"" pargs += ", " + px }
+                }
+                if pp < tlen and vec_get(tk_kind, pp) == 4 and svec_get(tk_text, pp) == ")" { pp += 1 }
+                vec_set(pos_box, 0, pp)
+                line_c = "    printf(\"" + fmt + "\\n\"" + pargs + ");\n"
+            } else if k == 1 and t == "assert" {
+                handled = true
+                vec_set(pos_box, 0, p + 2)
+                let mut at_b = vec_new()
+                vec_push(at_b, 1)
+                let mut asn = svec_new()
+                let ac = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, at_b, asn)
+                let mut ap2 = vec_get(pos_box, 0)
+                let mut amsg = "Assertion failed"
+                if ap2 < tlen and vec_get(tk_kind, ap2) == 4 and svec_get(tk_text, ap2) == "," {
+                    amsg = svec_get(tk_text, ap2 + 1)
+                    ap2 += 2
+                }
+                if ap2 < tlen and vec_get(tk_kind, ap2) == 4 and svec_get(tk_text, ap2) == ")" { ap2 += 1 }
+                vec_set(pos_box, 0, ap2)
+                line_c = "    ti_assert(" + ac + ", \"" + amsg + "\");\n"
+            } else if k == 1 and p + 1 < tlen and (svec_get(tk_text, p + 1) == "=" or svec_get(tk_text, p + 1) == "+=" or svec_get(tk_text, p + 1) == "-=") {
+                handled = true
+                let aop = svec_get(tk_text, p + 1)
+                let vidx = find_var_idx(vnames, t)
+                if vidx < 0 {
+                    print("NameError (line", cur_ln, "): undefined variable '" + t + "'")
+                    err_count += 1
+                } else if vec_get(vmut, vidx) == 0 {
+                    print("MutabilityError (line", cur_ln, "): cannot assign to immutable variable '" + t + "' (use 'let mut')")
+                    err_count += 1
+                }
+                vec_set(pos_box, 0, p + 2)
+                let mut vt_b = vec_new()
+                vec_push(vt_b, 1)
+                let mut vsn = svec_new()
+                let ax = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, vt_b, vsn)
+                let vty = lookup_type(vnames, vtypes, t)
+                if aop == "+=" and vty == 2 {
+                    line_c = "    " + t + " = ti_str_concat(" + t + ", " + ax + ");\n"
+                } else {
+                    line_c = "    " + t + " " + aop + " " + ax + ";\n"
+                }
+            } else if k == 1 and p + 3 < tlen and vec_get(tk_kind, p + 1) == 4 and svec_get(tk_text, p + 1) == "." and (svec_get(tk_text, p + 3) == "=" or svec_get(tk_text, p + 3) == "+=") {
+                handled = true
+                let fld_name = svec_get(tk_text, p + 2)
+                let fop = svec_get(tk_text, p + 3)
+                let fvidx = find_var_idx(vnames, t)
+                if fvidx < 0 {
+                    print("NameError (line", cur_ln, "): undefined struct '" + t + "'")
+                    err_count += 1
+                } else if vec_get(vmut, fvidx) == 0 {
+                    print("MutabilityError (line", cur_ln, "): cannot mutate field of immutable struct '" + t + "' (use 'let mut')")
+                    err_count += 1
+                }
+                vec_set(pos_box, 0, p + 4)
+                let mut ft_b = vec_new()
+                vec_push(ft_b, 1)
+                let mut fsn = svec_new()
+                let fx = compile_expr(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, ft_b, fsn)
+                let obj_sn = lookup_var_sname(vnames, vsnames, t)
+                let fty = lookup_field_type(sf_keys, sf_types, obj_sn, fld_name)
+                if fop == "+=" and fty == 2 {
+                    line_c = "    " + t + "." + fld_name + " = ti_str_concat(" + t + "." + fld_name + ", " + fx + ");\n"
+                } else {
+                    line_c = "    " + t + "." + fld_name + " " + fop + " " + fx + ";\n"
+                }
+            } else if k == 1 and p + 1 < tlen and vec_get(tk_kind, p + 1) == 4 and svec_get(tk_text, p + 1) == "(" {
+                handled = true
+                let fidx_c = find_var_idx(fnames, t)
+                if fidx_c >= 0 {
+                    let mut cnt_p = p + 2
+                    let mut got_a = 0
+                    let mut depth_p = 1
+                    let mut has_tok = false
+                    while cnt_p < tlen and depth_p > 0 {
+                        let ck = vec_get(tk_kind, cnt_p)
+                        let ct_s = svec_get(tk_text, cnt_p)
+                        if ck == 4 and ct_s == "(" { depth_p += 1 has_tok = true }
+                        else if ck == 4 and ct_s == ")" { depth_p -= 1 }
+                        else if depth_p == 1 and ck == 4 and ct_s == "," { got_a += 1 }
+                        else { has_tok = true }
+                        cnt_p += 1
+                    }
+                    if has_tok { got_a += 1 }
+                    let exp_a = vec_get(farities, fidx_c)
+                    if got_a != exp_a {
+                        print("ArityError (line", cur_ln, "): function '" + t + "' expects", exp_a, "arg(s), got", got_a)
+                        err_count += 1
+                    }
+                }
+                vec_set(pos_box, 0, p)
+                let mut ct_b = vec_new()
+                vec_push(ct_b, 1)
+                let mut csn = svec_new()
+                let cx = compile_atom(tk_kind, tk_text, pos_box, vnames, vtypes, vsnames, fnames, ftypes, sf_keys, sf_types, ct_b, csn)
+                line_c = "    " + cx + ";\n"
+            }
+            if handled == false {
+                vec_set(pos_box, 0, p + 1)
+            }
+            if in_fn { fn_out += line_c }
+            else { main_out += line_c }
+        }
+    }
+
+    // Unused variable check (prefix variable with '_' to silence)
+    let mut uvi = 0
+    while uvi < svec_len(decl_vnames) {
+        let uvn = svec_get(decl_vnames, uvi)
+        let uvl = vec_get(decl_vlines, uvi)
+        let uvp = vec_get(decl_vpos, uvi)
+        let mut used = false
+        let mut uti = 0
+        while uti < tlen {
+            if uti != uvp {
+                let utk = vec_get(tk_kind, uti)
+                let utt = svec_get(tk_text, uti)
+                if utk == 1 and utt == uvn {
+                    used = true
+                    uti = tlen
+                } else if utk == 3 {
+                    let needle = "{" + uvn + "}"
+                    let nlen = len(needle)
+                    let hlen = len(utt)
+                    let mut hi = 0
+                    while hi + nlen <= hlen {
+                        if substr(utt, hi, nlen) == needle {
+                            used = true
+                            hi = hlen
+                            uti = tlen
+                        } else {
+                            hi += 1
+                        }
+                    }
+                }
+            }
+            uti += 1
+        }
+        if used == false {
+            print("warning[UnusedVar] (line " + int_to_str(uvl) + "): unused variable '" + uvn + "' (prefix with '_' to silence)")
+            warn_count += 1
+        }
+        uvi += 1
+    }
+
+    if err_count > 0 {
+        print("Compilation aborted:", err_count, "error(s) found.")
+        assert(false, "Compile failed")
+    }
+
+    let mut md_c = ""
+    let mut mdi = svec_len(main_defers) - 1
+    while mdi >= 0 {
+        md_c += svec_get(main_defers, mdi)
+        mdi -= 1
+    }
+    let full_c = emit_runtime() + struct_out + fwd_out + fn_out + "int main(int argc, char **argv) {\n    g_ti_argc = argc; g_ti_argv = argv;\n" + main_out + md_c + "    ti_arena_free();\n    return 0;\n}\n"
+
+    if ti_mode == "check" {
+        print("OK:", in_path, "passed all checks.")
+    } else if len(out_path) > 0 {
+        let tmp_c = ".ti_build_tmp.c"
+        let ok = fs_write(tmp_c, full_c)
+        assert(ok, "Failed to write generated C")
+        let rc = gcc_build(tmp_c, out_path)
+        if rc == 0 {
+            print("titanium.ti built native binary:", out_path)
+        } else {
+            print("titanium.ti build failed (gcc exit =", rc, ")")
+            assert(false, "gcc failed")
+        }
+    } else {
+        print(full_c)
+    }
+    }
+}

@@ -1,0 +1,31 @@
+Rezuca Titanium License
+Copyright (c) 2026 Rishad Alam (rezuca)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+the Titanium programming language toolchain, compiler, runtime, bytecode engine,
+and associated documentation files (the "Software"), to use, study, compile,
+modify, merge, and distribute the Software for personal, educational, research,
+or commercial purposes, subject to the following conditions:
+
+1. Attribution:
+   All copies or substantial portions of the Software must preserve the original
+   copyright notice and attribute the Titanium programming language to
+   Rishad Alam (rezuca) at https://github.com/rezuca/Titanium.
+
+2. Name & Identity Integrity:
+   Modified versions that break compatibility with SPEC.md or ship under a
+   different toolchain must be clearly marked as modified forks and may not
+   misrepresent themselves as the official Titanium release.
+
+3. Open Improvements (Fair-Share Clause):
+   If you publicly distribute modifications to the core compiler or language
+   specification, you must include a clear summary of your changes and keep the
+   modified source inspectable under these same terms.
+
+4. No Warranty:
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+   LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+   OR OTHER DEALINGS IN THE SOFTWARE.

@@ -1,0 +1,20 @@
+name: Titanium CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build full Titanium toolchain, run tests & differential parity
+        run: sh build.sh
+      - name: Run compiler fuzzer (456 adversarial runs)
+        run: sh fuzz_test.sh
+      - name: Verify ARM64 ELF64 emission
+        run: |
+          ./bin/ti-cli build --target arm64 diff_sample.ti -o /tmp/ti_ci_arm64.elf
+          test -s /tmp/ti_ci_arm64.elf

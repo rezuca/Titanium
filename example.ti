@@ -1,0 +1,64 @@
+// Titanium (.ti) v0.3.0 showcase for Kerykon
+
+@allow(phone, mail.read, db, llm.ask, drafts)
+
+const LOW_BAT: int = 20
+
+fn battery_tier(level: int) -> str {
+    return match level {
+        0..=15 => "critical",
+        16..=30 => "low",
+        _ => "ok",
+    }
+}
+
+on battery < LOW_BAT {
+    let tier = battery_tier(battery)
+    notify("Battery {tier}", "Level is {battery}%")
+    vibrate(250)
+}
+
+routine morning_brief {
+    // Fetch inbox and battery concurrently
+    let [items, bat] = parallel { mail.unread(4), phone.battery() }
+
+    let highlights: list = items
+        |> filter(|msg| not contains(msg, "usage"))
+        |> map(|msg| trim(msg))
+
+    // `_` placeholder places the piped value in the right argument slot
+    let summary: str = highlights
+        |> ask("Summarize inbox", _)
+        |> str()
+
+    try {
+        db.sql("CREATE TABLE IF NOT EXISTS briefs (id INTEGER PRIMARY KEY, bat INT, text TEXT)")
+        db.sql("INSERT INTO briefs (bat, text) VALUES (?, ?)", [bat, summary])
+        let rows = db.sql("SELECT bat, text FROM briefs")
+        let { text } = rows[0]
+
+        print("Morning Brief [{battery_tier(bat)}, {bat}%]: {text}")
+        for i in 0..len(highlights) {
+            print("  {i + 1}. {highlights[i]}")
+        }
+        say("en", summary)
+    } catch err {
+        notify("Brief failed", "{err}")
+    }
+}
+
+command reply_boss(msg: str) {
+    approve sms("Boss", msg)
+}
+
+test "battery tier ranges" {
+    assert(battery_tier(5) == "critical", "5% should be critical")
+    assert(battery_tier(25) == "low", "25% should be low")
+    assert(battery_tier(90) == "ok", "90% should be ok")
+}
+
+test "escaped interpolation" {
+    let word = "ti"
+    let s = "{{ok}} {upper(word)}"
+    assert(s == "{{ok}} TI", "escaped braces failed")
+}

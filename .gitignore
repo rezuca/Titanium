@@ -1,0 +1,13 @@
+bin/
+*.tib
+*.elf
+*.out
+diff_sample.ti
+diff_rec.ti
+diff_heap.ti
+test_*.ti
+demo_cap.toml
+out_x64
+out_arm64
+__pycache__/
+*.pyc

@@ -1,0 +1,763 @@
+// ti_elf.ti — Direct x86-64 Linux ELF64 Runtime Compiler (pure Titanium)
+// Emits REAL x86-64 machine code: stack frames, add/sub/imul/idiv (/, %), if/else, while,
+// native fn definitions/calls/return (up to 4 args), string literals (SYS_write), and runtime print_int.
+// ZERO C11, ZERO gcc, ZERO ld, ZERO as, ZERO Python.
+//
+// Usage:
+//   ti-elf <file.ti> -o <out_exe>
+
+fn is_sp(c: int) -> bool { return c == 32 or c == 9 or c == 10 or c == 13 }
+fn is_dg(c: int) -> bool { return c >= 48 and c <= 57 }
+fn is_al(c: int) -> bool { return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 }
+fn is_an(c: int) -> bool { return is_al(c) or is_dg(c) }
+
+fn hex_nibble(n: int) -> str {
+    let digits = "0123456789abcdef"
+    return chr(char_at(digits, n % 16))
+}
+
+fn byte_hex(b: int) -> str {
+    let mut v = b % 256
+    if v < 0 { v += 256 }
+    return chr(92) + "x" + hex_nibble(v / 16) + hex_nibble(v % 16)
+}
+
+fn emit_byte(buf: SVec, cnt: Vec, b: int) {
+    let idx = vec_get(cnt, 0)
+    svec_set(buf, idx, byte_hex(b))
+    vec_set(cnt, 0, idx + 1)
+}
+
+fn emit_u16(buf: SVec, cnt: Vec, v: int) {
+    emit_byte(buf, cnt, v % 256)
+    emit_byte(buf, cnt, (v / 256) % 256)
+}
+
+fn emit_u32(buf: SVec, cnt: Vec, v: int) {
+    let mut x = v
+    if x < 0 { x = x + 4294967296 }
+    let mut i = 0
+    while i < 4 {
+        emit_byte(buf, cnt, x % 256)
+        x = x / 256
+        i += 1
+    }
+}
+
+fn patch_u32(buf: SVec, at: int, v: int) {
+    let mut x = v
+    if x < 0 { x = x + 4294967296 }
+    let mut i = 0
+    while i < 4 {
+        svec_set(buf, at + i, byte_hex(x % 256))
+        x = x / 256
+        i += 1
+    }
+}
+
+fn emit_u64(buf: SVec, cnt: Vec, v: int) {
+    emit_u32(buf, cnt, v)
+    emit_u32(buf, cnt, 0)
+}
+
+fn emit_i32_to_rax(code: SVec, cc: Vec, val: int) {
+    emit_byte(code, cc, 72) emit_byte(code, cc, 199) emit_byte(code, cc, 192)
+    emit_u32(code, cc, val)
+}
+
+fn emit_load_var_rax(code: SVec, cc: Vec, off: int) {
+    emit_byte(code, cc, 72) emit_byte(code, cc, 139) emit_byte(code, cc, 69)
+    emit_byte(code, cc, 256 - off)
+}
+
+fn emit_store_var_rax(code: SVec, cc: Vec, off: int) {
+    emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 69)
+    emit_byte(code, cc, 256 - off)
+}
+
+fn emit_ret_epilogue(code: SVec, cc: Vec) {
+    // mov rsp, rbp; pop rbp; ret
+    emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 236)
+    emit_byte(code, cc, 93)
+    emit_byte(code, cc, 195)
+}
+
+fn find_var(vn: SVec, vc: Vec, name: str) -> int {
+    let n = vec_get(vc, 0)
+    let mut i = 0
+    while i < n {
+        if svec_get(vn, i) == name { return i }
+        i += 1
+    }
+    return -1
+}
+
+fn ensure_var(vn: SVec, vc: Vec, name: str) -> int {
+    let existing = find_var(vn, vc, name)
+    if existing >= 0 { return (existing + 1) * 8 }
+    let idx = vec_get(vc, 0)
+    svec_set(vn, idx, name)
+    vec_set(vc, 0, idx + 1)
+    return (idx + 1) * 8
+}
+
+fn parse_signed(s: str) -> int {
+    if len(s) == 0 { return 0 }
+    let mut neg = false
+    let mut i = 0
+    if char_at(s, 0) == 45 { neg = true i = 1 }
+    let mut r = 0
+    while i < len(s) {
+        let c = char_at(s, i)
+        if is_dg(c) { r = r * 10 + (c - 48) }
+        i += 1
+    }
+    if neg { return 0 - r }
+    return r
+}
+
+fn record_call_patch(patch_at: Vec, patch_fn: SVec, patch_cnt: Vec, at: int, fname: str) {
+    let idx = vec_get(patch_cnt, 0)
+    vec_set(patch_at, idx, at)
+    svec_set(patch_fn, idx, fname)
+    vec_set(patch_cnt, 0, idx + 1)
+}
+
+fn gen_atom(tk_k: Vec, tk_t: SVec, pos_b: Vec, vn: SVec, vc: Vec, code: SVec, cc: Vec, cp_at: Vec, cp_fn: SVec, cp_cnt: Vec) {
+    let tlen = vec_len(tk_k)
+    let p = vec_get(pos_b, 0)
+    if p >= tlen { emit_i32_to_rax(code, cc, 0) return }
+    let k = vec_get(tk_k, p)
+    let t = svec_get(tk_t, p)
+    if k == 4 and t == "(" {
+        vec_set(pos_b, 0, p + 1)
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        let p2 = vec_get(pos_b, 0)
+        if p2 < tlen and svec_get(tk_t, p2) == ")" { vec_set(pos_b, 0, p2 + 1) }
+        return
+    }
+    if k == 2 {
+        vec_set(pos_b, 0, p + 1)
+        emit_i32_to_rax(code, cc, parse_signed(t))
+        return
+    }
+    if k == 4 and t == "-" and p + 1 < tlen and vec_get(tk_k, p + 1) == 2 {
+        vec_set(pos_b, 0, p + 2)
+        emit_i32_to_rax(code, cc, 0 - parse_signed(svec_get(tk_t, p + 1)))
+        return
+    }
+    if k == 1 and p + 1 < tlen and svec_get(tk_t, p + 1) == "(" {
+        if t == "mem_read64" {
+            vec_set(pos_b, 0, p + 2)
+            gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            // mov rax, [rax]: 48 8b 00
+            emit_byte(code, cc, 72) emit_byte(code, cc, 139) emit_byte(code, cc, 0)
+            return
+        }
+        if t == "mem_write64" {
+            vec_set(pos_b, 0, p + 2)
+            gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            emit_byte(code, cc, 80) // push addr
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "," {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            // pop rcx; mov [rcx], rax: 59 48 89 01
+            emit_byte(code, cc, 89)
+            emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 1)
+            return
+        }
+        if t == "mmap_alloc" {
+            // Raw OS heap allocation via Linux SYS_mmap (zero libc, zero malloc)
+            vec_set(pos_b, 0, p + 2)
+            gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            // mov rsi, rax (48 89 c6); xor edi, edi (31 ff); mov eax, 9 (b8 09 00 00 00)
+            emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 198)
+            emit_byte(code, cc, 49) emit_byte(code, cc, 255)
+            emit_byte(code, cc, 184) emit_u32(code, cc, 9)
+            // mov edx, 3 (PROT_READ|PROT_WRITE); mov r10d, 34 (MAP_PRIVATE|MAP_ANONYMOUS)
+            emit_byte(code, cc, 186) emit_u32(code, cc, 3)
+            emit_byte(code, cc, 65) emit_byte(code, cc, 186) emit_u32(code, cc, 34)
+            // mov r8, -1 (49 c7 c0 ff ff ff ff); xor r9d, r9d (45 31 c9); syscall (0f 05)
+            emit_byte(code, cc, 73) emit_byte(code, cc, 199) emit_byte(code, cc, 192) emit_u32(code, cc, -1)
+            emit_byte(code, cc, 69) emit_byte(code, cc, 49) emit_byte(code, cc, 201)
+            emit_byte(code, cc, 15) emit_byte(code, cc, 5)
+            return
+        }
+        // Native function call: name(a1, a2, a3, a4) -> rdi, rsi, rdx, rcx
+        let fname = t
+        vec_set(pos_b, 0, p + 2)
+        let mut argc = 0
+        while vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != ")" {
+            gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            emit_byte(code, cc, 80) // push rax
+            argc += 1
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "," {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+        }
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        // Pop args in reverse order into rdi(95), rsi(94), rdx(90), rcx(89)
+        let mut ai = argc - 1
+        while ai >= 0 {
+            if ai == 3 { emit_byte(code, cc, 89) }      // pop rcx
+            else if ai == 2 { emit_byte(code, cc, 90) } // pop rdx
+            else if ai == 1 { emit_byte(code, cc, 94) } // pop rsi
+            else if ai == 0 { emit_byte(code, cc, 95) } // pop rdi
+            else { emit_byte(code, cc, 88) }            // discard >4
+            ai -= 1
+        }
+        // call rel32 (patched after function bodies emitted)
+        emit_byte(code, cc, 232)
+        record_call_patch(cp_at, cp_fn, cp_cnt, vec_get(cc, 0), fname)
+        emit_u32(code, cc, 0)
+        return
+    }
+    if k == 1 {
+        let idx = find_var(vn, vc, t)
+        if idx >= 0 { emit_load_var_rax(code, cc, (idx + 1) * 8) }
+        else { emit_i32_to_rax(code, cc, 0) }
+        vec_set(pos_b, 0, p + 1)
+        return
+    }
+    vec_set(pos_b, 0, p + 1)
+    emit_i32_to_rax(code, cc, 0)
+}
+
+fn gen_mul(tk_k: Vec, tk_t: SVec, pos_b: Vec, vn: SVec, vc: Vec, code: SVec, cc: Vec, cp_at: Vec, cp_fn: SVec, cp_cnt: Vec) {
+    let tlen = vec_len(tk_k)
+    gen_atom(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+    let mut going = true
+    while going and vec_get(pos_b, 0) < tlen {
+        let op_p = vec_get(pos_b, 0)
+        let op = svec_get(tk_t, op_p)
+        if vec_get(tk_k, op_p) == 4 and (op == "*" or op == "/" or op == "%") {
+            vec_set(pos_b, 0, op_p + 1)
+            emit_byte(code, cc, 80) // push rax
+            gen_atom(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            if op == "*" {
+                emit_byte(code, cc, 89) // pop rcx
+                emit_byte(code, cc, 72) emit_byte(code, cc, 15) emit_byte(code, cc, 175) emit_byte(code, cc, 193)
+            } else {
+                emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 193) // mov rcx, rax
+                emit_byte(code, cc, 88)                                                 // pop rax
+                emit_byte(code, cc, 72) emit_byte(code, cc, 153)                        // cqo
+                emit_byte(code, cc, 72) emit_byte(code, cc, 247) emit_byte(code, cc, 249) // idiv rcx
+                if op == "%" {
+                    emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 208) // mov rax, rdx
+                }
+            }
+        } else { going = false }
+    }
+}
+
+fn gen_expr(tk_k: Vec, tk_t: SVec, pos_b: Vec, vn: SVec, vc: Vec, code: SVec, cc: Vec, cp_at: Vec, cp_fn: SVec, cp_cnt: Vec) {
+    let tlen = vec_len(tk_k)
+    gen_mul(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+    let mut going = true
+    while going and vec_get(pos_b, 0) < tlen {
+        let op_p = vec_get(pos_b, 0)
+        let op = svec_get(tk_t, op_p)
+        if vec_get(tk_k, op_p) == 4 and (op == "+" or op == "-") {
+            vec_set(pos_b, 0, op_p + 1)
+            emit_byte(code, cc, 80) // push rax
+            gen_mul(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            emit_byte(code, cc, 89) // pop rcx
+            if op == "+" {
+                emit_byte(code, cc, 72) emit_byte(code, cc, 1) emit_byte(code, cc, 200) // add rax, rcx
+            } else {
+                emit_byte(code, cc, 72) emit_byte(code, cc, 41) emit_byte(code, cc, 193) // sub rcx, rax
+                emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 200) // mov rax, rcx
+            }
+        } else { going = false }
+    }
+}
+
+fn gen_stmt(tk_k: Vec, tk_t: SVec, pos_b: Vec, vn: SVec, vc: Vec, code: SVec, cc: Vec, cp_at: Vec, cp_fn: SVec, cp_cnt: Vec, rodata: SVec, rc_b: Vec, sp_at: Vec, sp_off: Vec, sp_cnt: Vec, fn_names: SVec, fn_tok: Vec, fn_cnt: Vec) {
+    let tlen = vec_len(tk_k)
+    let p = vec_get(pos_b, 0)
+    if p >= tlen { return }
+    let k = vec_get(tk_k, p)
+    let t = svec_get(tk_t, p)
+
+    // Record `fn` definition and skip its body during top-level pass
+    if k == 1 and t == "fn" and p + 1 < tlen {
+        let fidx = vec_get(fn_cnt, 0)
+        svec_set(fn_names, fidx, svec_get(tk_t, p + 1))
+        vec_set(fn_tok, fidx, p)
+        vec_set(fn_cnt, 0, fidx + 1)
+        let mut sp = p + 2
+        while sp < tlen and svec_get(tk_t, sp) != "{" { sp += 1 }
+        let mut depth = 0
+        if sp < tlen and svec_get(tk_t, sp) == "{" { depth = 1 sp += 1 }
+        while sp < tlen and depth > 0 {
+            let gt = svec_get(tk_t, sp)
+            if gt == "{" { depth += 1 }
+            else if gt == "}" { depth -= 1 }
+            sp += 1
+        }
+        vec_set(pos_b, 0, sp)
+        return
+    }
+
+    if k == 1 and t == "return" {
+        vec_set(pos_b, 0, p + 1)
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        emit_ret_epilogue(code, cc)
+        return
+    }
+
+    if k == 1 and (t == "let" or t == "const") {
+        let mut lp = p + 1
+        if lp < tlen and svec_get(tk_t, lp) == "mut" { lp += 1 }
+        let name = svec_get(tk_t, lp)
+        let off = ensure_var(vn, vc, name)
+        vec_set(pos_b, 0, lp + 2)
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        emit_store_var_rax(code, cc, off)
+        return
+    }
+
+    if k == 1 and t == "mem_write64" and p + 1 < tlen and svec_get(tk_t, p + 1) == "(" {
+        vec_set(pos_b, 0, p + 2)
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        emit_byte(code, cc, 80)
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "," {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        emit_byte(code, cc, 89)
+        emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 1)
+        return
+    }
+    if k == 1 and t == "print" and p + 1 < tlen and svec_get(tk_t, p + 1) == "(" {
+        vec_set(pos_b, 0, p + 2)
+        let ap = vec_get(pos_b, 0)
+        if ap < tlen and vec_get(tk_k, ap) == 3 {
+            // Print string literal via SYS_write (rodata addr patched after code size known)
+            let msg = svec_get(tk_t, ap) + chr(10)
+            let ro_off = vec_get(rc_b, 0)
+            let mut mi = 0
+            while mi < len(msg) {
+                emit_byte(rodata, rc_b, char_at(msg, mi))
+                mi += 1
+            }
+            vec_set(pos_b, 0, ap + 1)
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            emit_byte(code, cc, 184) emit_u32(code, cc, 1)        // mov eax, 1 (SYS_write)
+            emit_byte(code, cc, 191) emit_u32(code, cc, 1)        // mov edi, 1 (stdout)
+            emit_byte(code, cc, 190)                              // mov esi, imm32 (patched)
+            let si = vec_get(sp_cnt, 0)
+            vec_set(sp_at, si, vec_get(cc, 0))
+            vec_set(sp_off, si, ro_off)
+            vec_set(sp_cnt, 0, si + 1)
+            emit_u32(code, cc, 0)
+            emit_byte(code, cc, 186) emit_u32(code, cc, len(msg)) // mov edx, len
+            emit_byte(code, cc, 15) emit_byte(code, cc, 5)        // syscall
+            return
+        }
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        emit_byte(code, cc, 232) // call __print_int
+        record_call_patch(cp_at, cp_fn, cp_cnt, vec_get(cc, 0), "__print_int")
+        emit_u32(code, cc, 0)
+        return
+    }
+
+    if k == 1 and t == "if" {
+        vec_set(pos_b, 0, p + 1)
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        emit_byte(code, cc, 80) // push lhs
+        let cmp_op = svec_get(tk_t, vec_get(pos_b, 0))
+        vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+        emit_byte(code, cc, 89) // pop rcx
+        emit_byte(code, cc, 72) emit_byte(code, cc, 57) emit_byte(code, cc, 193) // cmp rcx, rax
+        emit_byte(code, cc, 15)
+        if cmp_op == "==" { emit_byte(code, cc, 133) }
+        else if cmp_op == "!=" { emit_byte(code, cc, 132) }
+        else if cmp_op == "<" { emit_byte(code, cc, 141) }
+        else if cmp_op == "<=" { emit_byte(code, cc, 143) }
+        else if cmp_op == ">" { emit_byte(code, cc, 142) }
+        else { emit_byte(code, cc, 140) }
+        let j_false = vec_get(cc, 0)
+        emit_u32(code, cc, 0)
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "{" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        while vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != "}" {
+            gen_stmt(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt, rodata, rc_b, sp_at, sp_off, sp_cnt, fn_names, fn_tok, fn_cnt)
+        }
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "}" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        if vec_get(pos_b, 0) < tlen and vec_get(tk_k, vec_get(pos_b, 0)) == 1 and svec_get(tk_t, vec_get(pos_b, 0)) == "else" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            emit_byte(code, cc, 233)
+            let j_end = vec_get(cc, 0)
+            emit_u32(code, cc, 0)
+            patch_u32(code, j_false, vec_get(cc, 0) - (j_false + 4))
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "{" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            while vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != "}" {
+                gen_stmt(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt, rodata, rc_b, sp_at, sp_off, sp_cnt, fn_names, fn_tok, fn_cnt)
+            }
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "}" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            patch_u32(code, j_end, vec_get(cc, 0) - (j_end + 4))
+        } else {
+            patch_u32(code, j_false, vec_get(cc, 0) - (j_false + 4))
+        }
+        return
+    }
+
+    if k == 1 and t == "while" {
+        let head = vec_get(cc, 0)
+        vec_set(pos_b, 0, p + 1)
+        let lhs_name = svec_get(tk_t, vec_get(pos_b, 0))
+        let off = ensure_var(vn, vc, lhs_name)
+        vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        let op = svec_get(tk_t, vec_get(pos_b, 0))
+        vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        let bound = parse_signed(svec_get(tk_t, vec_get(pos_b, 0)))
+        vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "{" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        emit_load_var_rax(code, cc, off)
+        emit_byte(code, cc, 72) emit_byte(code, cc, 61) emit_u32(code, cc, bound)
+        emit_byte(code, cc, 15)
+        if op == "<=" { emit_byte(code, cc, 143) } else { emit_byte(code, cc, 141) }
+        let j_patch = vec_get(cc, 0)
+        emit_u32(code, cc, 0)
+        while vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != "}" {
+            gen_stmt(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt, rodata, rc_b, sp_at, sp_off, sp_cnt, fn_names, fn_tok, fn_cnt)
+        }
+        if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "}" {
+            vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+        }
+        emit_byte(code, cc, 233)
+        emit_u32(code, cc, head - (vec_get(cc, 0) + 4))
+        patch_u32(code, j_patch, vec_get(cc, 0) - (j_patch + 4))
+        return
+    }
+
+    if k == 1 and p + 1 < tlen {
+        let nxt = svec_get(tk_t, p + 1)
+        if nxt == "=" or nxt == "+=" or nxt == "-=" {
+            let off = ensure_var(vn, vc, t)
+            vec_set(pos_b, 0, p + 2)
+            gen_expr(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt)
+            if nxt == "+=" {
+                emit_byte(code, cc, 72) emit_byte(code, cc, 3) emit_byte(code, cc, 69) emit_byte(code, cc, 256 - off)
+            } else if nxt == "-=" {
+                emit_byte(code, cc, 72) emit_byte(code, cc, 139) emit_byte(code, cc, 77) emit_byte(code, cc, 256 - off)
+                emit_byte(code, cc, 72) emit_byte(code, cc, 41) emit_byte(code, cc, 193)
+                emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 200)
+            }
+            emit_store_var_rax(code, cc, off)
+            return
+        }
+    }
+
+    vec_set(pos_b, 0, p + 1)
+}
+
+fn emit_print_int_sub(code: SVec, cc: Vec) {
+    emit_byte(code, cc, 85)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 229)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 131) emit_byte(code, cc, 236) emit_byte(code, cc, 32)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 141) emit_byte(code, cc, 116) emit_byte(code, cc, 36) emit_byte(code, cc, 31)
+    emit_byte(code, cc, 198) emit_byte(code, cc, 6) emit_byte(code, cc, 10)
+    emit_byte(code, cc, 185) emit_u32(code, cc, 10)
+    emit_byte(code, cc, 65) emit_byte(code, cc, 184) emit_u32(code, cc, 1)
+    emit_byte(code, cc, 49) emit_byte(code, cc, 210)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 247) emit_byte(code, cc, 241)
+    emit_byte(code, cc, 128) emit_byte(code, cc, 194) emit_byte(code, cc, 48)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 255) emit_byte(code, cc, 206)
+    emit_byte(code, cc, 136) emit_byte(code, cc, 22)
+    emit_byte(code, cc, 73) emit_byte(code, cc, 255) emit_byte(code, cc, 192)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 133) emit_byte(code, cc, 192)
+    emit_byte(code, cc, 117) emit_byte(code, cc, 235)
+    emit_byte(code, cc, 184) emit_u32(code, cc, 1)
+    emit_byte(code, cc, 191) emit_u32(code, cc, 1)
+    emit_byte(code, cc, 76) emit_byte(code, cc, 137) emit_byte(code, cc, 194)
+    emit_byte(code, cc, 15) emit_byte(code, cc, 5)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 131) emit_byte(code, cc, 196) emit_byte(code, cc, 32)
+    emit_byte(code, cc, 93)
+    emit_byte(code, cc, 195)
+}
+
+fn buf_to_file(path: str, buf: SVec, cnt: Vec) -> int {
+    let n = vec_get(cnt, 0)
+    let mut cmd = "bash -c \"printf '"
+    let mut i = 0
+    let mut first = true
+    while i < n {
+        cmd = cmd + svec_get(buf, i)
+        i += 1
+        if i % 512 == 0 or i == n {
+            if first { cmd = cmd + "'\" > '" + path + "'" first = false }
+            else { cmd = cmd + "'\" >> '" + path + "'" }
+            let rc = shell(cmd)
+            if rc != 0 { return rc }
+            cmd = "bash -c \"printf '"
+        }
+    }
+    return shell("chmod +x '" + path + "'")
+}
+
+if args_len() < 4 or args_get(2) != "-o" {
+    print("Usage: ti-elf <file.ti> -o <out_exe>")
+} else {
+    let in_path = args_get(1)
+    let out_path = args_get(3)
+    let src = fs_read(in_path)
+    let sn = len(src)
+
+    // Lexer (supports string literals with escapes)
+    let mut tk_k = vec_new()
+    let mut tk_t = svec_new()
+    let mut i = 0
+    while i < sn {
+        let c = char_at(src, i)
+        if is_sp(c) { i += 1 }
+        else if c == 47 and i + 1 < sn and char_at(src, i + 1) == 47 {
+            while i < sn and char_at(src, i) != 10 { i += 1 }
+        } else if c == 34 {
+            i += 1
+            let mut sb = ""
+            while i < sn and char_at(src, i) != 34 {
+                let ch = char_at(src, i)
+                if ch == 92 and i + 1 < sn {
+                    let nx = char_at(src, i + 1)
+                    if nx == 110 { sb = sb + chr(10) }
+                    else if nx == 116 { sb = sb + chr(9) }
+                    else if nx == 114 { sb = sb + chr(13) }
+                    else { sb = sb + chr(nx) }
+                    i += 2
+                } else { sb = sb + chr(ch) i += 1 }
+            }
+            if i < sn { i += 1 }
+            vec_push(tk_k, 3)
+            svec_push(tk_t, sb)
+        } else if is_al(c) {
+            let st = i
+            while i < sn and is_an(char_at(src, i)) { i += 1 }
+            vec_push(tk_k, 1)
+            svec_push(tk_t, substr(src, st, i - st))
+        } else if is_dg(c) {
+            let st = i
+            while i < sn and is_dg(char_at(src, i)) { i += 1 }
+            vec_push(tk_k, 2)
+            svec_push(tk_t, substr(src, st, i - st))
+        } else if i + 1 < sn {
+            let pair = substr(src, i, 2)
+            if pair == "+=" or pair == "-=" or pair == "<=" or pair == ">=" or pair == "==" or pair == "!=" or pair == "->" {
+                vec_push(tk_k, 4)
+                svec_push(tk_t, pair)
+                i += 2
+            } else {
+                vec_push(tk_k, 4)
+                svec_push(tk_t, chr(c))
+                i += 1
+            }
+        } else {
+            vec_push(tk_k, 4)
+            svec_push(tk_t, chr(c))
+            i += 1
+        }
+    }
+
+    let mut vn = svec_new()
+    let mut vi = 0
+    while vi < 32 { svec_push(vn, "") vi += 1 }
+    let mut vc = vec_new()
+    vec_push(vc, 0)
+
+    let mut code = svec_new()
+    let mut ci = 0
+    while ci < 8192 { svec_push(code, "") ci += 1 }
+    let mut cc = vec_new()
+    vec_push(cc, 0)
+
+    let mut rodata = svec_new()
+    let mut ri = 0
+    while ri < 4096 { svec_push(rodata, "") ri += 1 }
+    let mut rc_b = vec_new()
+    vec_push(rc_b, 0)
+
+    let mut cp_at = vec_new()
+    let mut cp_fn = svec_new()
+    let mut sp_at = vec_new()
+    let mut sp_off = vec_new()
+    let mut fn_names = svec_new()
+    let mut fn_tok = vec_new()
+    let mut fn_addr = vec_new()
+    let mut pi = 0
+    while pi < 128 {
+        vec_push(cp_at, 0) svec_push(cp_fn, "")
+        vec_push(sp_at, 0) vec_push(sp_off, 0)
+        svec_push(fn_names, "") vec_push(fn_tok, 0) vec_push(fn_addr, 0)
+        pi += 1
+    }
+    let mut cp_cnt = vec_new() vec_push(cp_cnt, 0)
+    let mut sp_cnt = vec_new() vec_push(sp_cnt, 0)
+    let mut fn_cnt = vec_new() vec_push(fn_cnt, 0)
+
+    // Entry prologue: push rbp; mov rbp, rsp; sub rsp, 256
+    emit_byte(code, cc, 85)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 229)
+    emit_byte(code, cc, 72) emit_byte(code, cc, 129) emit_byte(code, cc, 236) emit_u32(code, cc, 256)
+
+    // Pass 1: emit top-level statements (recording `fn` positions)
+    let mut pos_b = vec_new()
+    vec_push(pos_b, 0)
+    while vec_get(pos_b, 0) < vec_len(tk_k) {
+        gen_stmt(tk_k, tk_t, pos_b, vn, vc, code, cc, cp_at, cp_fn, cp_cnt, rodata, rc_b, sp_at, sp_off, sp_cnt, fn_names, fn_tok, fn_cnt)
+    }
+
+    // Epilogue: sys_exit(0)
+    emit_byte(code, cc, 184) emit_u32(code, cc, 60)
+    emit_byte(code, cc, 49) emit_byte(code, cc, 255)
+    emit_byte(code, cc, 15) emit_byte(code, cc, 5)
+
+    // Runtime print_int subroutine
+    let print_int_off = vec_get(cc, 0)
+    emit_print_int_sub(code, cc)
+
+    // Pass 2: emit user function bodies
+    let tlen = vec_len(tk_k)
+    let mut fi = 0
+    while fi < vec_get(fn_cnt, 0) {
+        vec_set(fn_addr, fi, vec_get(cc, 0))
+        let mut fvn = svec_new()
+        let mut fvi = 0
+        while fvi < 32 { svec_push(fvn, "") fvi += 1 }
+        let mut fvc = vec_new()
+        vec_push(fvc, 0)
+
+        let mut fp = vec_get(fn_tok, fi) + 2
+        if fp < tlen and svec_get(tk_t, fp) == "(" { fp += 1 }
+        // Function prologue
+        emit_byte(code, cc, 85)
+        emit_byte(code, cc, 72) emit_byte(code, cc, 137) emit_byte(code, cc, 229)
+        emit_byte(code, cc, 72) emit_byte(code, cc, 129) emit_byte(code, cc, 236) emit_u32(code, cc, 128)
+        let mut p_idx = 0
+        while fp < tlen and svec_get(tk_t, fp) != ")" {
+            let pname = svec_get(tk_t, fp)
+            let poff = ensure_var(fvn, fvc, pname)
+            fp += 1
+            if fp < tlen and svec_get(tk_t, fp) == ":" { fp += 2 }
+            if fp < tlen and svec_get(tk_t, fp) == "," { fp += 1 }
+            // Store incoming arg reg (rdi=7d, rsi=75, rdx=55, rcx=4d) to [rbp-poff]
+            emit_byte(code, cc, 72) emit_byte(code, cc, 137)
+            if p_idx == 0 { emit_byte(code, cc, 125) }
+            else if p_idx == 1 { emit_byte(code, cc, 117) }
+            else if p_idx == 2 { emit_byte(code, cc, 85) }
+            else { emit_byte(code, cc, 77) }
+            emit_byte(code, cc, 256 - poff)
+            p_idx += 1
+        }
+        while fp < tlen and svec_get(tk_t, fp) != "{" { fp += 1 }
+        if fp < tlen and svec_get(tk_t, fp) == "{" { fp += 1 }
+        vec_set(pos_b, 0, fp)
+        while vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != "}" {
+            gen_stmt(tk_k, tk_t, pos_b, fvn, fvc, code, cc, cp_at, cp_fn, cp_cnt, rodata, rc_b, sp_at, sp_off, sp_cnt, fn_names, fn_tok, fn_cnt)
+        }
+        emit_ret_epilogue(code, cc)
+        fi += 1
+    }
+
+    // Patch all call rel32 offsets (including __print_int & user functions)
+    let mut ci2 = 0
+    while ci2 < vec_get(cp_cnt, 0) {
+        let pat_at = vec_get(cp_at, ci2)
+        let target_name = svec_get(cp_fn, ci2)
+        let mut target_off = print_int_off
+        if target_name != "__print_int" {
+            let mut k2 = 0
+            while k2 < vec_get(fn_cnt, 0) {
+                if svec_get(fn_names, k2) == target_name { target_off = vec_get(fn_addr, k2) k2 = vec_get(fn_cnt, 0) }
+                else { k2 += 1 }
+            }
+        }
+        patch_u32(code, pat_at, target_off - (pat_at + 4))
+        ci2 += 1
+    }
+
+    // Wrap code + rodata in ELF64 + PT_LOAD header
+    let hdr_size = 120
+    let code_size = vec_get(cc, 0)
+    let ro_size = vec_get(rc_b, 0)
+    let total_size = hdr_size + code_size + ro_size
+    let base_vaddr = 4194304
+    let entry_vaddr = base_vaddr + hdr_size
+    let ro_vaddr = entry_vaddr + code_size
+
+    // Patch all string literal addresses
+    let mut si2 = 0
+    while si2 < vec_get(sp_cnt, 0) {
+        patch_u32(code, vec_get(sp_at, si2), ro_vaddr + vec_get(sp_off, si2))
+        si2 += 1
+    }
+
+    let mut elf = svec_new()
+    let mut ek = 0
+    while ek < 12288 { svec_push(elf, "") ek += 1 }
+    let mut elf_cnt = vec_new()
+    vec_push(elf_cnt, 0)
+
+    emit_byte(elf, elf_cnt, 127) emit_byte(elf, elf_cnt, 69) emit_byte(elf, elf_cnt, 76) emit_byte(elf, elf_cnt, 70)
+    emit_byte(elf, elf_cnt, 2) emit_byte(elf, elf_cnt, 1) emit_byte(elf, elf_cnt, 1) emit_byte(elf, elf_cnt, 0)
+    emit_u64(elf, elf_cnt, 0)
+    emit_u16(elf, elf_cnt, 2) emit_u16(elf, elf_cnt, 62) emit_u32(elf, elf_cnt, 1)
+    emit_u64(elf, elf_cnt, entry_vaddr)
+    emit_u64(elf, elf_cnt, 64) emit_u64(elf, elf_cnt, 0) emit_u32(elf, elf_cnt, 0)
+    emit_u16(elf, elf_cnt, 64) emit_u16(elf, elf_cnt, 56) emit_u16(elf, elf_cnt, 1)
+    emit_u16(elf, elf_cnt, 0) emit_u16(elf, elf_cnt, 0) emit_u16(elf, elf_cnt, 0)
+
+    emit_u32(elf, elf_cnt, 1) emit_u32(elf, elf_cnt, 5)
+    emit_u64(elf, elf_cnt, 0) emit_u64(elf, elf_cnt, base_vaddr) emit_u64(elf, elf_cnt, base_vaddr)
+    emit_u64(elf, elf_cnt, total_size) emit_u64(elf, elf_cnt, total_size) emit_u64(elf, elf_cnt, 4096)
+
+    let mut ei = 0
+    while ei < code_size {
+        svec_set(elf, vec_get(elf_cnt, 0), svec_get(code, ei))
+        vec_set(elf_cnt, 0, vec_get(elf_cnt, 0) + 1)
+        ei += 1
+    }
+    let mut ej = 0
+    while ej < ro_size {
+        svec_set(elf, vec_get(elf_cnt, 0), svec_get(rodata, ej))
+        vec_set(elf_cnt, 0, vec_get(elf_cnt, 0) + 1)
+        ej += 1
+    }
+
+    let rc = buf_to_file(out_path, elf, elf_cnt)
+    if rc == 0 {
+        print("Built runtime x86-64 ELF64: " + out_path + " (" + int_to_str(total_size) + " bytes, " + int_to_str(code_size) + " bytes code, " + int_to_str(ro_size) + " bytes rodata, zero C11, zero gcc)")
+    } else {
+        print("ti-elf failed (exit " + int_to_str(rc) + ")")
+    }
+}

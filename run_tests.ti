@@ -1,0 +1,171 @@
+// run_tests.ti — Automated Titanium regression test suite (pure Titanium)
+// Build & run with:
+//   titanium-ti build run_tests.ti -o /tmp/ti_tests && /tmp/ti_tests
+
+struct Vec2 {
+    x: int,
+    y: int,
+}
+
+impl Vec2 {
+    fn sum(self) -> int {
+        return self.x + self.y
+    }
+    fn scaled_sum(self, k: int) -> int {
+        return (self.x + self.y) * k
+    }
+}
+
+fn make_vec2(a: int, b: int) -> Vec2 {
+    return Vec2 { x: a, y: b }
+}
+
+fn fib(n: int) -> int {
+    if n <= 1 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn test_defer_order(out: SVec) {
+    defer { print("  defer: 2nd (last)") }
+    defer { print("  defer: 1st (first)") }
+    let _ignore = out
+}
+
+enum Status {
+    Idle,
+    Running,
+    Done,
+}
+
+const ANSWER = 42
+
+print("=== Titanium Automated Test Suite ===")
+
+test "arithmetic and precedence" {
+    assert(2 + 3 * 4 == 14, "precedence failed")
+    assert((2 + 3) * 4 == 20, "parens failed")
+    assert(10 % 3 == 1, "modulo failed")
+    assert(fib(10) == 55, "fib(10) failed")
+    assert(ANSWER == 42, "const failed")
+}
+
+test "C string escaping (quotes, backslashes, multiline)" {
+    let q = "a\"b\\c"
+    assert(len(q) == 5, "escaped len failed")
+    let ml = "line1
+line2"
+    assert(str_contains(ml, "line1"), "multiline start failed")
+    assert(str_contains(ml, "line2"), "multiline end failed")
+    let raw_json = "{\"k\":\"v\"}"
+    assert(json_get(raw_json, "k") == "v", "raw json literal failed")
+}
+
+test "string interpolation" {
+    let user = "Rishad"
+    let score = 100
+    let ok = true
+    let msg = "{user}:{score}:{ok}"
+    assert(msg == "Rishad:100:true", "interpolation failed")
+}
+
+test "struct, impl, and struct return" {
+    let v = make_vec2(12, 30)
+    assert(v.x == 12, "field x failed")
+    assert(v.y == 30, "field y failed")
+    assert(v.sum() == 42, "impl sum failed")
+    assert(v.scaled_sum(2) == 84, "impl scaled_sum failed")
+}
+
+test "arena-tracked Vec and SVec growth" {
+    let mut nums = vec_new()
+    let mut i = 0
+    while i < 200 {
+        vec_push(nums, i)
+        i += 1
+    }
+    assert(vec_len(nums) == 200, "vec len failed")
+    assert(vec_get(nums, 0) == 0, "vec[0] failed")
+    assert(vec_get(nums, 199) == 199, "vec[199] failed")
+
+    let mut words = svec_new()
+    let mut j = 0
+    while j < 64 {
+        svec_push(words, "item")
+        j += 1
+    }
+    assert(svec_len(words) == 64, "svec len failed")
+}
+
+test "HashMap" {
+    let mut m = map_new()
+    map_set(m, "lang", "titanium")
+    map_set(m, "db", "kerydb")
+    map_set(m, "lang", "titanium-native")
+    assert(map_len(m) == 2, "map overwrite len failed")
+    assert(map_has(m, "db") == true, "map_has failed")
+    assert(map_get(m, "lang") == "titanium-native", "map_get overwrite failed")
+}
+
+test "enum, Result, Option, and data-binding match" {
+    let st = Status.Running
+    let mut matched = 0
+    match st {
+        Status.Idle => { matched = 1 },
+        Status.Running => { matched = 2 },
+        Status.Done => { matched = 3 },
+    }
+    assert(matched == 2, "enum match failed")
+
+    let r1 = Ok("ready")
+    let mut rv = ""
+    match r1 {
+        Ok(v) => { rv = v },
+        Err(e) => { rv = e },
+    }
+    assert(rv == "ready", "Result Ok match bind failed")
+
+    let r2 = fs_read_res("/tmp/definitely_missing_ti_suite.txt")
+    assert(is_err(r2) == true, "fs_read_res err failed")
+
+    let o1 = Some("hi")
+    let o2 = None()
+    assert(is_some(o1) == true, "is_some failed")
+    assert(is_none(o2) == true, "is_none failed")
+    assert(unwrap_or(o2, "fb") == "fb", "unwrap_or failed")
+}
+
+test "std math and string helpers" {
+    assert(math_abs(-7) == 7, "math_abs failed")
+    assert(math_min(3, 9) == 3, "math_min failed")
+    assert(math_max(3, 9) == 9, "math_max failed")
+    assert(math_clamp(50, 0, 10) == 10, "math_clamp failed")
+    assert(str_trim("  hi  ") == "hi", "str_trim failed")
+    assert(str_upper("ab") == "AB", "str_upper failed")
+    assert(str_lower("XY") == "xy", "str_lower failed")
+    assert(str_contains("titanium", "tan") == true, "str_contains failed")
+    assert(str_starts_with("titanium", "ti") == true, "str_starts_with failed")
+}
+
+test "JSON path and unescape" {
+    let j = "{\"choices\":[{\"message\":{\"content\":\"hi\\n\\\"ti\\\"\"}}]}"
+    let c = json_get_path(j, "choices.0.message.content")
+    assert(str_contains(c, "hi"), "json_get_path hi failed")
+    assert(str_contains(c, "\"ti\""), "json_unescape quotes failed")
+    assert(json_escape("a\"b\nc") == "a\\\"b\\nc", "json_escape failed")
+}
+
+test "filesystem and cwd" {
+    let fp = "/tmp/ti_suite_io.tmp"
+    assert(fs_write(fp, "hello\n") == true, "fs_write failed")
+    assert(fs_append(fp, "world\n") == true, "fs_append failed")
+    assert(fs_exists(fp) == true, "fs_exists true failed")
+    assert(str_contains(fs_read(fp), "world") == true, "fs_read failed")
+    assert(svec_len(fs_list_dir("/tmp")) > 0, "fs_list_dir failed")
+    assert(fs_remove(fp) == true, "fs_remove failed")
+    assert(fs_exists(fp) == false, "fs_exists false failed")
+    assert(len(cwd()) > 0, "cwd failed")
+}
+
+let dummy = svec_new()
+test_defer_order(dummy)
+print("=== ALL TESTS PASSED ===")

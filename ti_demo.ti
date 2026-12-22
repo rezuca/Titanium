@@ -1,0 +1,36 @@
+// Titanium v2 (.ti) — Rust-style standalone native showcase
+
+struct Msg {
+    to: str,
+    body: str,
+}
+
+// Zero-overhead C ABI interop
+extern fn fabs(x: float) -> float
+
+fn greet(m: Msg) -> str {
+    return "To " + m.to + ": " + m.body
+}
+
+let msg = Msg { to: "Rishad", body: "Titanium v2 is live!" }
+print(greet(msg))
+print("C extern fabs(-42.5) =", fabs(-42.5))
+print("KeryDB:", kerydb_ping())
+
+// Dynamic Vec<int> + immutable-by-default `let` vs `let mut`
+let mut nums = vec_new()
+for i in 1..=5 {
+    vec_push(nums, i * 10)
+}
+let mut sum = 0
+for i in 0..vec_len(nums) {
+    sum += vec_get(nums, i)
+}
+assert(sum == 150, "Vec sum mismatch")
+print("Vec sum =", sum)
+
+// File I/O
+let ok = fs_write("/tmp/ti_out.txt", greet(msg))
+assert(ok, "fs_write failed")
+assert(fs_read("/tmp/ti_out.txt") == greet(msg), "fs_read mismatch")
+print("File I/O verified!")

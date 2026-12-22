@@ -1,0 +1,427 @@
+// ti_ast.ti — Standalone Titanium Typed AST, Type-Inference & Constant-Folding Engine
+// Uses a cache-friendly Structure-of-Arrays (SoA) node pool fully backed by Titanium's arena.
+//
+// Usage:
+//   ti-ast <file.ti>          Parse, type-check, fold constants, and print summary
+//   ti-ast <file.ti> --dump   Also print the typed AST tree (before & after folding)
+
+// Node kinds
+//   1 = INT, 2 = STR, 3 = IDENT, 4 = BINOP, 5 = LET, 6 = CONST, 7 = RETURN, 8 = CALL, 9 = BOOL
+// Type tags
+//   0 = unknown, 1 = int, 2 = str, 3 = bool, 4 = void
+
+fn is_sp(c: int) -> bool {
+    return c == 32 or c == 9 or c == 10 or c == 13
+}
+
+fn is_dg(c: int) -> bool {
+    return c >= 48 and c <= 57
+}
+
+fn is_al(c: int) -> bool {
+    return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+}
+
+fn is_an(c: int) -> bool {
+    return is_al(c) or is_dg(c)
+}
+
+fn kind_name(k: int) -> str {
+    if k == 1 { return "Int" }
+    if k == 2 { return "Str" }
+    if k == 3 { return "Ident" }
+    if k == 4 { return "BinOp" }
+    if k == 5 { return "Let" }
+    if k == 6 { return "Const" }
+    if k == 7 { return "Return" }
+    if k == 8 { return "Call" }
+    if k == 9 { return "Bool" }
+    return "Unknown"
+}
+
+fn type_name(t: int) -> str {
+    if t == 1 { return "int" }
+    if t == 2 { return "str" }
+    if t == 3 { return "bool" }
+    if t == 4 { return "void" }
+    return "unknown"
+}
+
+fn ast_add_node(nk: Vec, nval: Vec, nleft: Vec, nright: Vec, ntype: Vec, nline: Vec, ntext: SVec, kind: int, val: int, left: int, right: int, ty: int, ln: int, txt: str) -> int {
+    let id = vec_get(nk, 0)
+    vec_set(nk, 0, id + 1)
+    vec_set(nk, id + 1, kind)
+    vec_set(nval, id + 1, val)
+    vec_set(nleft, id + 1, left)
+    vec_set(nright, id + 1, right)
+    vec_set(ntype, id + 1, ty)
+    vec_set(nline, id + 1, ln)
+    svec_set(ntext, id + 1, txt)
+    return id + 1
+}
+
+fn find_sym(names: SVec, cnt: int, target: str) -> int {
+    let mut i = cnt
+    while i >= 1 {
+        if svec_get(names, i) == target { return i }
+        i -= 1
+    }
+    return -1
+}
+
+fn parse_primary(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, ntype: Vec, nline: Vec, ntext: SVec) -> int {
+    let tlen = vec_len(tk_k)
+    let p = vec_get(pos_b, 0)
+    if p >= tlen { return -1 }
+    let k = vec_get(tk_k, p)
+    let t = svec_get(tk_t, p)
+    let ln = vec_get(tk_l, p)
+
+    if k == 4 and t == "(" {
+        vec_set(pos_b, 0, p + 1)
+        let inner = parse_add(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+        let p2 = vec_get(pos_b, 0)
+        if p2 < tlen and svec_get(tk_t, p2) == ")" {
+            vec_set(pos_b, 0, p2 + 1)
+        }
+        return inner
+    }
+    if k == 2 {
+        vec_set(pos_b, 0, p + 1)
+        return ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 1, parse_int(t), -1, -1, 1, ln, t)
+    }
+    if k == 3 {
+        vec_set(pos_b, 0, p + 1)
+        return ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 2, 0, -1, -1, 2, ln, t)
+    }
+    if k == 1 and (t == "true" or t == "false") {
+        vec_set(pos_b, 0, p + 1)
+        let mut bv = 0
+        if t == "true" { bv = 1 }
+        return ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 9, bv, -1, -1, 3, ln, t)
+    }
+    if k == 1 {
+        if p + 1 < tlen and vec_get(tk_k, p + 1) == 4 and svec_get(tk_t, p + 1) == "(" {
+            vec_set(pos_b, 0, p + 2)
+            let mut first_arg = -1
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != ")" {
+                first_arg = parse_add(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+            }
+            while vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != ")" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == ")" {
+                vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
+            }
+            return ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 8, 0, first_arg, -1, 0, ln, t)
+        }
+        vec_set(pos_b, 0, p + 1)
+        return ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 3, 0, -1, -1, 0, ln, t)
+    }
+    vec_set(pos_b, 0, p + 1)
+    return -1
+}
+
+fn parse_mul(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, ntype: Vec, nline: Vec, ntext: SVec) -> int {
+    let tlen = vec_len(tk_k)
+    let mut left = parse_primary(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+    let mut going = true
+    while going and vec_get(pos_b, 0) < tlen {
+        let p = vec_get(pos_b, 0)
+        let op = svec_get(tk_t, p)
+        if vec_get(tk_k, p) == 4 and (op == "*" or op == "/" or op == "%") {
+            let ln = vec_get(tk_l, p)
+            vec_set(pos_b, 0, p + 1)
+            let right = parse_primary(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+            left = ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 4, 0, left, right, 0, ln, op)
+        } else {
+            going = false
+        }
+    }
+    return left
+}
+
+fn parse_add(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, ntype: Vec, nline: Vec, ntext: SVec) -> int {
+    let tlen = vec_len(tk_k)
+    let mut left = parse_mul(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+    let mut going = true
+    while going and vec_get(pos_b, 0) < tlen {
+        let p = vec_get(pos_b, 0)
+        let op = svec_get(tk_t, p)
+        if vec_get(tk_k, p) == 4 and (op == "+" or op == "-") {
+            let ln = vec_get(tk_l, p)
+            vec_set(pos_b, 0, p + 1)
+            let right = parse_mul(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+            left = ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 4, 0, left, right, 0, ln, op)
+        } else {
+            going = false
+        }
+    }
+    return left
+}
+
+fn fold_node(id: int, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, ntype: Vec, stats: Vec, ntext: SVec) -> int {
+    if id < 0 { return 0 }
+    let k = vec_get(nk, id)
+    if k == 5 or k == 6 or k == 7 {
+        fold_node(vec_get(nleft, id), nk, nval, nleft, nright, ntype, stats, ntext)
+        return 0
+    }
+    if k == 8 {
+        fold_node(vec_get(nleft, id), nk, nval, nleft, nright, ntype, stats, ntext)
+        return 0
+    }
+    if k == 4 {
+        let lid = vec_get(nleft, id)
+        let rid = vec_get(nright, id)
+        fold_node(lid, nk, nval, nleft, nright, ntype, stats, ntext)
+        fold_node(rid, nk, nval, nleft, nright, ntype, stats, ntext)
+        if lid >= 0 and rid >= 0 and vec_get(nk, lid) == 1 and vec_get(nk, rid) == 1 {
+            let lv = vec_get(nval, lid)
+            let rv = vec_get(nval, rid)
+            let op = svec_get(ntext, id)
+            let mut ok = true
+            let mut res = 0
+            if op == "+" { res = lv + rv }
+            else if op == "-" { res = lv - rv }
+            else if op == "*" { res = lv * rv }
+            else if op == "/" and rv != 0 { res = lv / rv }
+            else if op == "%" and rv != 0 { res = lv % rv }
+            else { ok = false }
+            if ok {
+                vec_set(nk, id, 1)
+                vec_set(nval, id, res)
+                vec_set(nleft, id, -1)
+                vec_set(nright, id, -1)
+                vec_set(ntype, id, 1)
+                vec_set(stats, 0, vec_get(stats, 0) + 1)
+            }
+        }
+    }
+    return 0
+}
+
+fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, ntype: Vec, nline: Vec, ntext: SVec, sym_n: SVec, sym_t: Vec, errs: Vec) -> int {
+    if id < 0 { return 0 }
+    let k = vec_get(nk, id)
+    let ln = vec_get(nline, id)
+    let txt = svec_get(ntext, id)
+    if k == 1 { return 1 }
+    if k == 2 { return 2 }
+    if k == 9 { return 3 }
+    if k == 3 {
+        let idx = find_sym(sym_n, vec_get(sym_t, 0), txt)
+        if idx < 0 {
+            print("error[NameError] (line " + int_to_str(ln) + "): undefined variable '" + txt + "'")
+            vec_set(errs, 0, vec_get(errs, 0) + 1)
+            return 0
+        }
+        let vt = vec_get(sym_t, idx)
+        vec_set(ntype, id, vt)
+        return vt
+    }
+    if k == 4 {
+        let lt = infer_node(vec_get(nleft, id), nk, nleft, nright, ntype, nline, ntext, sym_n, sym_t, errs)
+        let rt = infer_node(vec_get(nright, id), nk, nleft, nright, ntype, nline, ntext, sym_n, sym_t, errs)
+        if lt != 0 and rt != 0 and lt != rt {
+            print("error[TypeError] (line " + int_to_str(ln) + "): operator '" + txt + "' mismatch (" + type_name(lt) + " vs " + type_name(rt) + ")")
+            vec_set(errs, 0, vec_get(errs, 0) + 1)
+            return 0
+        }
+        let mut out_t = lt
+        if out_t == 0 { out_t = rt }
+        vec_set(ntype, id, out_t)
+        return out_t
+    }
+    if k == 5 or k == 6 {
+        let vt = infer_node(vec_get(nleft, id), nk, nleft, nright, ntype, nline, ntext, sym_n, sym_t, errs)
+        vec_set(ntype, id, vt)
+        let sc = vec_get(sym_t, 0) + 1
+        vec_set(sym_t, 0, sc)
+        svec_set(sym_n, sc, txt)
+        vec_set(sym_t, sc, vt)
+        return vt
+    }
+    if k == 7 or k == 8 {
+        let at = infer_node(vec_get(nleft, id), nk, nleft, nright, ntype, nline, ntext, sym_n, sym_t, errs)
+        vec_set(ntype, id, at)
+        return at
+    }
+    return 0
+}
+
+fn dump_node(id: int, depth: int, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, ntype: Vec, ntext: SVec) {
+    if id < 0 { return }
+    let mut pad = ""
+    let mut i = 0
+    while i < depth { pad += "  " i += 1 }
+    let k = vec_get(nk, id)
+    let ty = type_name(vec_get(ntype, id))
+    let txt = svec_get(ntext, id)
+    if k == 1 {
+        print(pad + "Int(" + int_to_str(vec_get(nval, id)) + ") : " + ty)
+    } else if k == 2 {
+        print(pad + "Str(\"" + txt + "\") : " + ty)
+    } else if k == 9 {
+        print(pad + "Bool(" + txt + ") : " + ty)
+    } else {
+        print(pad + kind_name(k) + "(" + txt + ") : " + ty)
+        dump_node(vec_get(nleft, id), depth + 1, nk, nval, nleft, nright, ntype, ntext)
+        dump_node(vec_get(nright, id), depth + 1, nk, nval, nleft, nright, ntype, ntext)
+    }
+}
+
+fn parse_int(s: str) -> int {
+    let n = len(s)
+    let mut res = 0
+    let mut i = 0
+    while i < n {
+        let c = char_at(s, i)
+        if is_dg(c) {
+            res = res * 10 + (c - 48)
+        }
+        i += 1
+    }
+    return res
+}
+
+if args_len() < 2 {
+    print("Usage: ti-ast <file.ti> [--dump]")
+} else {
+    let path = args_get(1)
+    let mut do_dump = false
+    if args_len() >= 3 and args_get(2) == "--dump" { do_dump = true }
+    let src = fs_read(path)
+    let sn = len(src)
+
+    // Lexer
+    let mut tk_k = vec_new()
+    let mut tk_t = svec_new()
+    let mut tk_l = vec_new()
+    let mut line = 1
+    let mut i = 0
+    while i < sn {
+        let c = char_at(src, i)
+        if c == 10 { line += 1 i += 1 }
+        else if is_sp(c) { i += 1 }
+        else if c == 47 and i + 1 < sn and char_at(src, i + 1) == 47 {
+            while i < sn and char_at(src, i) != 10 { i += 1 }
+        } else if is_al(c) {
+            let st = i
+            while i < sn and is_an(char_at(src, i)) { i += 1 }
+            vec_push(tk_k, 1)
+            svec_push(tk_t, substr(src, st, i - st))
+            vec_push(tk_l, line)
+        } else if is_dg(c) {
+            let st = i
+            while i < sn and is_dg(char_at(src, i)) { i += 1 }
+            vec_push(tk_k, 2)
+            svec_push(tk_t, substr(src, st, i - st))
+            vec_push(tk_l, line)
+        } else if c == 34 {
+            let sl = line
+            i += 1
+            let st = i
+            while i < sn and char_at(src, i) != 34 {
+                if char_at(src, i) == 10 { line += 1 }
+                if char_at(src, i) == 92 and i + 1 < sn { i += 2 } else { i += 1 }
+            }
+            vec_push(tk_k, 3)
+            svec_push(tk_t, substr(src, st, i - st))
+            vec_push(tk_l, sl)
+            if i < sn { i += 1 }
+        } else {
+            vec_push(tk_k, 4)
+            svec_push(tk_t, chr(c))
+            vec_push(tk_l, line)
+            i += 1
+        }
+    }
+
+    // AST SoA node pool
+    let mut nk = vec_new()
+    let mut nval = vec_new()
+    let mut nleft = vec_new()
+    let mut nright = vec_new()
+    let mut ntype = vec_new()
+    let mut nline = vec_new()
+    let mut ntext = svec_new()
+    let mut pi_k = 0
+    while pi_k < 4096 {
+        vec_push(nk, 0)
+        vec_push(nval, 0)
+        vec_push(nleft, -1)
+        vec_push(nright, -1)
+        vec_push(ntype, 0)
+        vec_push(nline, 0)
+        svec_push(ntext, "")
+        pi_k += 1
+    }
+    let mut roots = vec_new()
+
+    let tlen = vec_len(tk_k)
+    let mut pos_b = vec_new()
+    vec_push(pos_b, 0)
+    while vec_get(pos_b, 0) < tlen {
+        let p = vec_get(pos_b, 0)
+        let k = vec_get(tk_k, p)
+        let t = svec_get(tk_t, p)
+        let ln = vec_get(tk_l, p)
+        if k == 1 and (t == "let" or t == "const") {
+            let mut lp = p + 1
+            if lp < tlen and svec_get(tk_t, lp) == "mut" { lp += 1 }
+            let vn = svec_get(tk_t, lp)
+            vec_set(pos_b, 0, lp + 2)
+            let expr_id = parse_add(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+            let mut sk = 5
+            if t == "const" { sk = 6 }
+            let rid = ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, sk, 0, expr_id, -1, 0, ln, vn)
+            vec_push(roots, rid)
+        } else if k == 1 and t == "return" {
+            vec_set(pos_b, 0, p + 1)
+            let expr_id = parse_add(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+            let rid = ast_add_node(nk, nval, nleft, nright, ntype, nline, ntext, 7, 0, expr_id, -1, 0, ln, "return")
+            vec_push(roots, rid)
+        } else {
+            let expr_id = parse_add(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, ntype, nline, ntext)
+            if expr_id >= 0 { vec_push(roots, expr_id) }
+        }
+    }
+
+    // Pass 1: Type inference & diagnostics
+    let mut sym_n = svec_new()
+    let mut sym_t = vec_new()
+    let mut sy_i = 0
+    while sy_i < 1024 {
+        svec_push(sym_n, "")
+        vec_push(sym_t, 0)
+        sy_i += 1
+    }
+    let mut errs = vec_new()
+    vec_push(errs, 0)
+    let mut ri = 0
+    while ri < vec_len(roots) {
+        infer_node(vec_get(roots, ri), nk, nleft, nright, ntype, nline, ntext, sym_n, sym_t, errs)
+        ri += 1
+    }
+
+    // Pass 2: Constant folding optimization
+    let mut stats = vec_new()
+    vec_push(stats, 0)
+    let mut fi = 0
+    while fi < vec_len(roots) {
+        fold_node(vec_get(roots, fi), nk, nval, nleft, nright, ntype, stats, ntext)
+        fi += 1
+    }
+
+    if do_dump {
+        print("--- Typed AST (post-fold) ---")
+        let mut di = 0
+        while di < vec_len(roots) {
+            dump_node(vec_get(roots, di), 0, nk, nval, nleft, nright, ntype, ntext)
+            di += 1
+        }
+    }
+
+    print("ti-ast summary:", vec_len(roots), "stmts,", vec_get(nk, 0), "nodes,", vec_get(stats, 0), "folded,", vec_get(errs, 0), "error(s)")
+}

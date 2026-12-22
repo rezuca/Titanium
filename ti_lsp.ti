@@ -1,0 +1,82 @@
+// ti_lsp.ti — Lightweight Titanium Language Server (LSP) over JSON-RPC stdio
+// Zero Python, pure Titanium.
+//
+// Handles: initialize, initialized, textDocument/didOpen, textDocument/didChange, shutdown, exit
+// Publishes real diagnostics by running `ti-ir` check on the document text.
+
+fn send_lsp(body: str) {
+    print("Content-Length: " + int_to_str(len(body)) + "\r\n\r\n" + body)
+}
+
+fn find_engine() -> str {
+    let ev = env_get("TI_ENGINE_BIN", "")
+    if len(ev) > 0 and fs_exists(ev) { return ev }
+    if fs_exists("./bin/ti-ir") { return "./bin/ti-ir" }
+    if fs_exists("./ti-ir") { return "./ti-ir" }
+    return "ti-ir"
+}
+
+fn check_and_publish(uri: str, text: str) {
+    let tmp_ti = "/tmp/ti_lsp_buf.ti"
+    let tmp_out = "/tmp/ti_lsp_diag.txt"
+    fs_write(tmp_ti, text)
+    let eng = find_engine()
+    shell("'" + eng + "' '" + tmp_ti + "' > '" + tmp_out + "' 2>&1")
+    let out = fs_read(tmp_out)
+    let mut diags = "["
+    let mut first = true
+    let n = len(out)
+    let mut i = 0
+    while i < n {
+        let ls = i
+        while i < n and char_at(out, i) != 10 { i += 1 }
+        let line = substr(out, ls, i - ls)
+        if i < n { i += 1 }
+        if str_starts_with(line, "error[") {
+            if not first { diags = diags + "," }
+            first = false
+            diags = diags + "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}},\"severity\":1,\"source\":\"titanium\",\"message\":\"" + json_escape(line) + "\"}"
+        }
+    }
+    diags = diags + "]"
+    let notif = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"" + json_escape(uri) + "\",\"diagnostics\":" + diags + "}}"
+    send_lsp(notif)
+    fs_remove(tmp_ti)
+    fs_remove(tmp_out)
+}
+
+if args_len() >= 2 and args_get(1) == "--check" and args_len() >= 3 {
+    let p = args_get(2)
+    check_and_publish("file://" + p, fs_read(p))
+} else if args_len() >= 2 and (args_get(1) == "--help" or args_get(1) == "-h") {
+    print("Titanium LSP (JSON-RPC stdio)")
+    print("Usage:")
+    print("  ti-lsp                   Start JSON-RPC stdio server")
+    print("  ti-lsp --check <file.ti> Emit LSP diagnostics notification once")
+} else {
+    let mut running = true
+    while running {
+        let line = input_line("")
+        if len(line) == 0 {
+            running = false
+        } else if str_contains(line, "\"initialize\"") {
+            let id = json_get(line, "id")
+            let mut rid = "1"
+            if len(id) > 0 { rid = id }
+            send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":{\"capabilities\":{\"textDocumentSync\":1}}}")
+        } else if str_contains(line, "\"shutdown\"") {
+            let id = json_get(line, "id")
+            let mut rid = "2"
+            if len(id) > 0 { rid = id }
+            send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":null}")
+        } else if str_contains(line, "\"exit\"") {
+            running = false
+        } else if str_contains(line, "didOpen") or str_contains(line, "didChange") {
+            let uri = json_get_path(line, "params.textDocument.uri")
+            let txt = json_get_path(line, "params.textDocument.text")
+            if len(uri) > 0 {
+                check_and_publish(uri, txt)
+            }
+        }
+    }
+}

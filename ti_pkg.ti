@@ -1,0 +1,84 @@
+// ti_pkg.ti — Lightweight Titanium Package Manager (pure Titanium, zero Python)
+// Manages titanium.toml project manifests and validates dependencies.
+//
+// Usage:
+//   ti-pkg init <name>      Create titanium.toml + src/main.ti
+//   ti-pkg info             Show project info from titanium.toml
+//   ti-pkg check            Verify manifest and entry file exist
+//   ti-pkg help             Show help
+
+fn extract_toml_val(src: str, key: str) -> str {
+    let n = len(src)
+    let mut i = 0
+    while i < n {
+        let ls = i
+        while i < n and char_at(src, i) != 10 { i += 1 }
+        let line = str_trim(substr(src, ls, i - ls))
+        if i < n { i += 1 }
+        if str_starts_with(line, key + " =") or str_starts_with(line, key + "=") {
+            let mut eq = 0
+            while eq < len(line) and char_at(line, eq) != 61 { eq += 1 }
+            let raw = str_trim(substr(line, eq + 1, len(line) - eq - 1))
+            if len(raw) >= 2 and char_at(raw, 0) == 34 and char_at(raw, len(raw) - 1) == 34 {
+                return substr(raw, 1, len(raw) - 2)
+            }
+            return raw
+        }
+    }
+    return ""
+}
+
+fn show_help() {
+    print("Titanium Package Manager")
+    print("Usage:")
+    print("  ti-pkg init <name>   Create titanium.toml and src/main.ti")
+    print("  ti-pkg info          Show package metadata")
+    print("  ti-pkg check         Validate manifest and entry file")
+    print("  ti-pkg help          Show this help")
+}
+
+if args_len() < 2 {
+    show_help()
+} else {
+    let cmd = args_get(1)
+    if cmd == "help" or cmd == "--help" or cmd == "-h" {
+        show_help()
+    } else if cmd == "init" {
+        let mut name = "app"
+        if args_len() >= 3 { name = args_get(2) }
+        let manifest = "[package]\nname = \"" + name + "\"\nentry = \"src/main.ti\"\nedition = \"titanium\"\n\n[dependencies]\n"
+        fs_write("titanium.toml", manifest)
+        shell("mkdir -p src")
+        if not fs_exists("src/main.ti") {
+            fs_write("src/main.ti", "print(\"Hello from " + name + "!\")\n")
+        }
+        print("Initialized Titanium package '" + name + "' (titanium.toml, src/main.ti)")
+    } else if cmd == "info" {
+        if not fs_exists("titanium.toml") {
+            print("error: titanium.toml not found (run 'ti-pkg init <name>')")
+        } else {
+            let m = fs_read("titanium.toml")
+            print("Package: " + extract_toml_val(m, "name"))
+            print("Entry:   " + extract_toml_val(m, "entry"))
+            print("Edition: " + extract_toml_val(m, "edition"))
+        }
+    } else if cmd == "check" {
+        if not fs_exists("titanium.toml") {
+            print("error: titanium.toml not found")
+        } else {
+            let m = fs_read("titanium.toml")
+            let name = extract_toml_val(m, "name")
+            let entry = extract_toml_val(m, "entry")
+            if len(name) == 0 or len(entry) == 0 {
+                print("error: invalid titanium.toml (missing name or entry)")
+            } else if not fs_exists(entry) {
+                print("error: entry file not found: " + entry)
+            } else {
+                print("OK: package '" + name + "' valid (" + entry + ")")
+            }
+        }
+    } else {
+        print("Unknown command: " + cmd)
+        show_help()
+    }
+}

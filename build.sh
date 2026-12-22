@@ -1,0 +1,27 @@
+#!/usr/bin/env sh
+set -e
+mkdir -p bin
+echo "[1/7] Building seed compiler (titanium.c)..."
+gcc -std=c11 -O2 -Wall -Wextra -Wpedantic titanium.c -lm -o bin/titanium-seed
+echo "[2/7] Bootstrapping self-hosted compiler (titanium.ti)..."
+./bin/titanium-seed build titanium.ti -o bin/ti-s1
+./bin/ti-s1 build titanium.ti -o bin/titanium
+echo "[3/7] Building Titanium Engine (ti_ir.ti)..."
+./bin/titanium build ti_ir.ti -o bin/ti-ir
+echo "[4/7] Building unified CLI driver & REPL (ti_cli.ti, ti_repl.ti)..."
+./bin/titanium build ti_cli.ti -o bin/ti-cli
+./bin/titanium build ti_repl.ti -o bin/ti-repl
+echo "[5/7] Building direct ELF64 backends (x86-64 & ARM64)..."
+./bin/titanium build ti_elf.ti -o bin/ti-elf
+./bin/titanium build ti_arm64_elf.ti -o bin/ti-arm64-elf
+echo "[6/7] Building LSP, package manager & capability auditor (ti_lsp.ti, ti_pkg.ti, ti_cap.ti)..."
+./bin/titanium build ti_lsp.ti -o bin/ti-lsp
+./bin/titanium build ti_pkg.ti -o bin/ti-pkg
+./bin/titanium build ti_cap.ti -o bin/ti-cap
+echo "[7/7] Running Titanium test suites & differential checks..."
+./bin/ti-cli run run_engine_tests.ti
+./bin/titanium build run_tests.ti -o bin/ti-tests && ./bin/ti-tests
+sh diff_test.sh
+echo ""
+echo "Done! Binaries are in ./bin/"
+ls -lh bin/

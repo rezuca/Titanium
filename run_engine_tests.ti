@@ -1,0 +1,142 @@
+// run_engine_tests.ti — Automated regression test suite for the standalone Titanium Engine
+// Runs purely on .tib bytecode (zero Python, zero C11 at runtime).
+//
+// Run: ti-cli run run_engine_tests.ti
+
+struct Vec2 {
+    x: int,
+    y: int
+}
+
+impl Vec2 {
+    fn dot_sum(self) -> int {
+        return self.x + self.y
+    }
+    fn scale_sum(self, k: int) -> int {
+        return (self.x + self.y) * k
+    }
+}
+
+fn check(name: str, ok: bool, stats: int) {
+    if ok {
+        vec_set(stats, 0, vec_get(stats, 0) + 1)
+        print("[PASS] " + name)
+    } else {
+        vec_set(stats, 1, vec_get(stats, 1) + 1)
+        print("[FAIL] " + name)
+    }
+}
+
+fn fact(n: int) -> int {
+    if n <= 1 { return 1 }
+    return n * fact(n - 1)
+}
+
+fn fib(n: int) -> int {
+    if n <= 1 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn defer_order() -> int {
+    defer { print("  defer: cleanup ok") }
+    return 99
+}
+
+let stats = vec_new()
+vec_push(stats, 0)
+vec_push(stats, 0)
+
+// 1. Arithmetic & constant folding
+let a = 2 + 3 * 4
+const b = (10 - 2) * 5
+let c = a + b
+check("arithmetic & folding", a == 14 and b == 40 and c == 54, stats)
+
+// 2. Boolean logic
+check("logic and/or/not", (a == 14 and b > 30) and (a == 0 or c == 54) and not false and not (5 > 10), stats)
+
+// 3. Loops: while, for..in, for..=, break, continue
+let mut s1 = 0
+for i in 1..5 { s1 += i }
+let mut s2 = 0
+for j in 1..=5 { s2 += j }
+let mut k = 0
+let mut s3 = 0
+while k < 10 {
+    k += 1
+    if k == 3 { continue }
+    if k == 7 { break }
+    s3 += k
+}
+check("loops (for/while/break/continue)", s1 == 10 and s2 == 15 and s3 == 18, stats)
+
+// 4. Recursion
+check("recursion (fact/fib)", fact(5) == 120 and fib(7) == 13, stats)
+
+// 5. match statement
+let mut m_ok = false
+let tag = "ti"
+match tag {
+    "py" => { m_ok = false }
+    "ti" => { m_ok = true }
+    _ => { m_ok = false }
+}
+check("match strings & wildcard", m_ok, stats)
+
+// 6. Structs & impl methods
+let mut v = Vec2 { x: 6, y: 9 }
+v.x = 10
+check("struct & impl methods", v.x == 10 and v.y == 9 and v.dot_sum() == 19 and v.scale_sum(3) == 57, stats)
+
+// 7. String interpolation & raw JSON safety
+let lang = "Titanium"
+let interp = "hi {lang} {c}"
+let raw_json = "{\"ok\":true}"
+check("string interpolation & raw json", interp == "hi Titanium 54" and raw_json == "{\"ok\":true}", stats)
+
+// 8. Strings stdlib
+let parts = str_split("a,b,c", ",")
+check("string stdlib & split/join", str_upper(str_trim("  hi  ")) == "HI" and str_replace("go go", "go", "ok") == "ok ok" and str_index_of("titanium", "tan") == 2 and str_ends_with("app.tib", ".tib") and svec_join(parts, "-") == "a-b-c", stats)
+
+// 9. Math stdlib
+check("math stdlib", math_abs(-42) == 42 and math_min(3, 9) == 3 and math_max(3, 9) == 9 and math_clamp(150, 0, 100) == 100 and parse_int("-128") + 28 == -100, stats)
+
+// 10. Collections: Vec, SVec, Map
+let nums = vec_new()
+vec_push(nums, 10)
+vec_push(nums, 20)
+let popped = vec_pop(nums)
+let sv = svec_new()
+svec_push(sv, "alpha")
+svec_push(sv, "beta")
+svec_set(sv, 0, "ALPHA")
+let mp = map_new()
+map_set(mp, "k1", "v1")
+map_set(mp, "k1", "v2")
+check("collections (Vec/SVec/Map)", popped == 20 and vec_len(nums) == 1 and svec_get(sv, 0) == "ALPHA" and svec_len(sv) == 2 and map_get(mp, "k1") == "v2" and map_has(mp, "k1") and not map_has(mp, "nope") and map_len(mp) == 1, stats)
+
+// 11. File I/O & chars
+let tf = "/tmp/ti_engine_suite_tmp.txt"
+fs_write(tf, "one")
+fs_append(tf, "-two")
+let fval = fs_read(tf)
+let fex = fs_exists(tf)
+fs_remove(tf)
+check("file I/O & char/chr", fex and fval == "one-two" and not fs_exists(tf) and char_at("A", 0) == 65 and chr(84) == "T", stats)
+
+// 12. LIFO defer
+let dr = defer_order()
+check("LIFO defer before return", dr == 99, stats)
+
+// 13. Shell & cwd
+check("shell & cwd", shell("true") == 0 and len(cwd()) > 0, stats)
+
+let passed = vec_get(stats, 0)
+let failed = vec_get(stats, 1)
+print("----------------------------------------")
+print("Results:", passed, "passed,", failed, "failed")
+if failed == 0 {
+    print("=== ALL ENGINE TESTS PASSED ===")
+} else {
+    print("=== SOME TESTS FAILED ===")
+}
