@@ -13,3 +13,6 @@ __pycache__/
 *.pyc
 .ti_build_tmp.c
 .ti_*.tmp
+os_bump
+os_bump_x64
+os_bump_arm64

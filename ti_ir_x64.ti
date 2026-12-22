@@ -1,0 +1,751 @@
+// Titanium Unified IR -> x86-64 ELF64 Backend (ti_ir_x64.ti)
+// Consumes .tib 3AC IR directly from ti_ir.ti: zero lexer, zero parser, zero C11, zero gcc, zero libc.
+
+// --- Pre-allocated byte buffer helpers (shares heap pointer across calls) ---
+fn new_buf(cap: int) -> Vec {
+    let b = vec_new()
+    let mut i = 0
+    while i < cap {
+        vec_push(b, 0)
+        i += 1
+    }
+    return b
+}
+
+fn new_cnt() -> Vec {
+    let c = vec_new()
+    vec_push(c, 0)
+    return c
+}
+
+fn buf_len(cnt: Vec) -> int {
+    return vec_get(cnt, 0)
+}
+
+fn emit_u8(buf: Vec, cnt: Vec, v: int) {
+    let mut x = v % 256
+    if x < 0 { x += 256 }
+    let pos = vec_get(cnt, 0)
+    vec_set(buf, pos, x)
+    vec_set(cnt, 0, pos + 1)
+}
+
+fn emit_u16(buf: Vec, cnt: Vec, v: int) {
+    emit_u8(buf, cnt, v)
+    emit_u8(buf, cnt, v / 256)
+}
+
+fn emit_u32(buf: Vec, cnt: Vec, v: int) {
+    let mut x = v
+    if x < 0 { x = x + 4294967296 }
+    emit_u8(buf, cnt, x)
+    x = x / 256
+    emit_u8(buf, cnt, x)
+    x = x / 256
+    emit_u8(buf, cnt, x)
+    x = x / 256
+    emit_u8(buf, cnt, x)
+}
+
+fn emit_u64(buf: Vec, cnt: Vec, v: int) {
+    let lo = v % 4294967296
+    let mut u_lo = lo
+    if u_lo < 0 { u_lo = u_lo + 4294967296 }
+    let mut hi = (v - u_lo) / 4294967296
+    if hi < 0 { hi = hi + 4294967296 }
+    emit_u32(buf, cnt, u_lo)
+    emit_u32(buf, cnt, hi)
+}
+
+fn emit_str_bytes(buf: Vec, cnt: Vec, s: str) {
+    let n = len(s)
+    let mut i = 0
+    while i < n {
+        emit_u8(buf, cnt, char_at(s, i))
+        i += 1
+    }
+}
+
+fn hex_digit(n: int) -> str {
+    if n == 0 { return "0" }
+    if n == 1 { return "1" }
+    if n == 2 { return "2" }
+    if n == 3 { return "3" }
+    if n == 4 { return "4" }
+    if n == 5 { return "5" }
+    if n == 6 { return "6" }
+    if n == 7 { return "7" }
+    if n == 8 { return "8" }
+    if n == 9 { return "9" }
+    if n == 10 { return "a" }
+    if n == 11 { return "b" }
+    if n == 12 { return "c" }
+    if n == 13 { return "d" }
+    if n == 14 { return "e" }
+    return "f"
+}
+
+fn byte_to_hex(b: int) -> str {
+    let mut x = b % 256
+    if x < 0 { x += 256 }
+    return "\\x" + hex_digit(x / 16) + hex_digit(x % 16)
+}
+
+fn write_bytes_file(path: str, buf: Vec, cnt: Vec) -> int {
+    let n = buf_len(cnt)
+    let mut cmd = "bash -c \"printf '"
+    let mut i = 0
+    let mut first = true
+    while i < n {
+        cmd = cmd + byte_to_hex(vec_get(buf, i))
+        i += 1
+        if i % 512 == 0 or i == n {
+            if first { cmd = cmd + "'\" > '" + path + "'" first = false }
+            else { cmd = cmd + "'\" >> '" + path + "'" }
+            let rc = shell(cmd)
+            if rc != 0 { return rc }
+            cmd = "bash -c \"printf '"
+        }
+    }
+    return shell("chmod +x '" + path + "'")
+}
+
+// --- x86-64 Instruction Helpers ---
+fn x64_mov_rax_imm64(c: Vec, cc: Vec, v: int) {
+    if v == 0 {
+        emit_u8(c, cc, 49); emit_u8(c, cc, 192) // xor eax, eax (2B)
+    } else if v > 0 and v < 2147483648 {
+        emit_u8(c, cc, 184); emit_u32(c, cc, v) // mov eax, imm32 (5B)
+    } else if v >= -2147483648 and v < 0 {
+        emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 192); emit_u32(c, cc, v) // mov rax, imm32 (7B)
+    } else {
+        emit_u8(c, cc, 72); emit_u8(c, cc, 184)
+        emit_u64(c, cc, v)
+    }
+}
+
+fn x64_mov_rdi_imm64(c: Vec, cc: Vec, v: int) {
+    if v >= 0 and v < 2147483648 {
+        emit_u8(c, cc, 191); emit_u32(c, cc, v) // mov edi, imm32 (5B)
+    } else {
+        emit_u8(c, cc, 72); emit_u8(c, cc, 191)
+        emit_u64(c, cc, v)
+    }
+}
+
+fn x64_mov_rsi_imm64(c: Vec, cc: Vec, v: int) {
+    if v >= 0 and v < 2147483648 {
+        emit_u8(c, cc, 190); emit_u32(c, cc, v) // mov esi, imm32 (5B)
+    } else {
+        emit_u8(c, cc, 72); emit_u8(c, cc, 190)
+        emit_u64(c, cc, v)
+    }
+}
+
+fn x64_mov_rdx_imm32(c: Vec, cc: Vec, v: int) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 194)
+    emit_u32(c, cc, v)
+}
+
+fn x64_load_rax_rbp(c: Vec, cc: Vec, disp: int) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 139); emit_u8(c, cc, 133)
+    emit_u32(c, cc, 0 - disp)
+}
+
+fn x64_load_rcx_rbp(c: Vec, cc: Vec, disp: int) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 139); emit_u8(c, cc, 141)
+    emit_u32(c, cc, 0 - disp)
+}
+
+fn x64_store_rax_rbp(c: Vec, cc: Vec, disp: int) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 133)
+    emit_u32(c, cc, 0 - disp)
+}
+
+fn x64_store_arg_rbp(c: Vec, cc: Vec, idx: int, disp: int) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137)
+    if idx == 0 { emit_u8(c, cc, 189) }
+    else if idx == 1 { emit_u8(c, cc, 181) }
+    else if idx == 2 { emit_u8(c, cc, 149) }
+    else { emit_u8(c, cc, 141) }
+    emit_u32(c, cc, 0 - disp)
+}
+
+fn x64_load_arg_rbp(c: Vec, cc: Vec, idx: int, disp: int) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 139)
+    if idx == 0 { emit_u8(c, cc, 189) }
+    else if idx == 1 { emit_u8(c, cc, 181) }
+    else if idx == 2 { emit_u8(c, cc, 149) }
+    else { emit_u8(c, cc, 141) }
+    emit_u32(c, cc, 0 - disp)
+}
+
+fn x64_push_rax(c: Vec, cc: Vec) { emit_u8(c, cc, 80) }
+
+fn x64_pop_reg(c: Vec, cc: Vec, idx: int) {
+    if idx == 0 { emit_u8(c, cc, 95) }
+    else if idx == 1 { emit_u8(c, cc, 94) }
+    else if idx == 2 { emit_u8(c, cc, 90) }
+    else { emit_u8(c, cc, 89) }
+}
+
+fn x64_prologue(c: Vec, cc: Vec, frame_bytes: int) {
+    emit_u8(c, cc, 85)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 229)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 129); emit_u8(c, cc, 236)
+    emit_u32(c, cc, frame_bytes)
+}
+
+fn x64_epilogue_ret(c: Vec, cc: Vec) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 236)
+    emit_u8(c, cc, 93)
+    emit_u8(c, cc, 195)
+}
+
+fn x64_exit0(c: Vec, cc: Vec) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 192); emit_u32(c, cc, 60)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 49); emit_u8(c, cc, 255)
+    emit_u8(c, cc, 15); emit_u8(c, cc, 5)
+}
+
+// Compact runtime print_int(rdi = signed 64-bit int) + newline via SYS_write
+fn x64_emit_print_int_helper(c: Vec, cc: Vec) {
+    emit_u8(c, cc, 85)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 229)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 131); emit_u8(c, cc, 236); emit_u8(c, cc, 64)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 248)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 141); emit_u8(c, cc, 117); emit_u8(c, cc, 255)
+    emit_u8(c, cc, 198); emit_u8(c, cc, 6); emit_u8(c, cc, 10)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 193); emit_u32(c, cc, 1)
+    emit_u8(c, cc, 69); emit_u8(c, cc, 49); emit_u8(c, cc, 192)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 133); emit_u8(c, cc, 192)
+    emit_u8(c, cc, 121); emit_u8(c, cc, 6)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 247); emit_u8(c, cc, 216)
+    emit_u8(c, cc, 65); emit_u8(c, cc, 176); emit_u8(c, cc, 1)
+    emit_u8(c, cc, 73); emit_u8(c, cc, 199); emit_u8(c, cc, 193); emit_u32(c, cc, 10)
+    let loop_pos = buf_len(cc)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 49); emit_u8(c, cc, 210)
+    emit_u8(c, cc, 73); emit_u8(c, cc, 247); emit_u8(c, cc, 241)
+    emit_u8(c, cc, 128); emit_u8(c, cc, 194); emit_u8(c, cc, 48)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 255); emit_u8(c, cc, 206)
+    emit_u8(c, cc, 136); emit_u8(c, cc, 22)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 255); emit_u8(c, cc, 193)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 133); emit_u8(c, cc, 192)
+    let jnz_back = loop_pos - (buf_len(cc) + 2)
+    emit_u8(c, cc, 117); emit_u8(c, cc, jnz_back)
+    emit_u8(c, cc, 69); emit_u8(c, cc, 132); emit_u8(c, cc, 192)
+    emit_u8(c, cc, 116); emit_u8(c, cc, 9)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 255); emit_u8(c, cc, 206)
+    emit_u8(c, cc, 198); emit_u8(c, cc, 6); emit_u8(c, cc, 45)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 255); emit_u8(c, cc, 193)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 192); emit_u32(c, cc, 1)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 199); emit_u32(c, cc, 1)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 202)
+    emit_u8(c, cc, 15); emit_u8(c, cc, 5)
+    x64_epilogue_ret(c, cc)
+}
+
+fn x64_emit_cmp(c: Vec, cc: Vec, cc_set: int) {
+    emit_u8(c, cc, 72); emit_u8(c, cc, 57); emit_u8(c, cc, 200)
+    emit_u8(c, cc, 15); emit_u8(c, cc, cc_set); emit_u8(c, cc, 192)
+    emit_u8(c, cc, 72); emit_u8(c, cc, 15); emit_u8(c, cc, 182); emit_u8(c, cc, 192)
+}
+
+// --- .tib loader (pure Titanium, pre-allocated arrays) ---
+fn tib_unesc(s: str) -> str {
+    let n = len(s)
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        let ch = char_at(s, i)
+        if ch == 92 and i + 1 < n {
+            let nx = char_at(s, i + 1)
+            if nx == 110 { out = out + "\n" }
+            else if nx == 114 { out = out + "\r" }
+            else if nx == 116 { out = out + "\t" }
+            else if nx == 112 { out = out + "|" }
+            else if nx == 92 { out = out + "\\" }
+            else { out = out + chr(nx) }
+            i += 2
+        } else {
+            out = out + chr(ch)
+            i += 1
+        }
+    }
+    return out
+}
+
+fn parse_signed_int(s: str) -> int {
+    let n = len(s)
+    if n == 0 { return 0 }
+    let mut i = 0
+    let mut neg = false
+    if char_at(s, 0) == 45 {
+        neg = true
+        i = 1
+    }
+    let mut acc = 0
+    while i < n {
+        let ch = char_at(s, i)
+        if ch >= 48 and ch <= 57 {
+            acc = acc * 10 + (ch - 48)
+        } else {
+            break
+        }
+        i += 1
+    }
+    if neg { return 0 - acc }
+    return acc
+}
+
+fn new_sbuf(cap: int) -> SVec {
+    let b = svec_new()
+    let mut i = 0
+    while i < cap {
+        svec_push(b, "")
+        i += 1
+    }
+    return b
+}
+
+fn find_or_add_var(names: SVec, cnt: Vec, name: str) -> int {
+    let n = vec_get(cnt, 0)
+    let mut i = 0
+    while i < n {
+        if svec_get(names, i) == name { return i }
+        i += 1
+    }
+    svec_set(names, n, name)
+    vec_set(cnt, 0, n + 1)
+    return n
+}
+
+fn find_fn_idx(fn_names: SVec, name: str) -> int {
+    let n = svec_len(fn_names)
+    let mut i = 0
+    while i < n {
+        if svec_get(fn_names, i) == name { return i }
+        i += 1
+    }
+    return -1
+}
+
+fn reg_disp(r: int) -> int {
+    return (r + 1) * 8
+}
+
+fn var_disp(slot: int) -> int {
+    return (257 + slot) * 8
+}
+
+fn compile_ir_pass(
+    ir_cnt: int,
+    ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec,
+    c: Vec, cc: Vec, rodata: Vec, roc: Vec, ro_base: int,
+    lbl_pos: Vec, fn_names: SVec, fn_pos: Vec, fn_cnt: Vec,
+    print_int_pos: int
+) -> int {
+    let mut var_names = new_sbuf(64)
+    let mut var_cnt = new_cnt()
+    let reg_is_str = new_buf(256)
+    let reg_str_off = new_buf(256)
+    let reg_str_len = new_buf(256)
+    let arg_regs = new_buf(16)
+    let mut arg_cnt = 0
+    let mut cur_param_idx = 0
+    let mut in_func = false
+    let mut cached_r = -1
+
+    x64_prologue(c, cc, 2560)
+
+    let mut i = 0
+    while i < ir_cnt {
+        let op = vec_get(ir_op, i)
+        let d = vec_get(ir_dst, i)
+        let a = vec_get(ir_a, i)
+        let b = vec_get(ir_b, i)
+        let s = svec_get(ir_s, i)
+
+        if op == 1 {
+            x64_mov_rax_imm64(c, cc, a)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+            cached_r = d
+            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+        } else if op == 2 {
+            cached_r = -1
+            let soff = buf_len(roc)
+            emit_str_bytes(rodata, roc, s)
+            emit_u8(rodata, roc, 10)
+            let slen = len(s) + 1
+            if d >= 0 and d < 256 {
+                vec_set(reg_is_str, d, 1)
+                vec_set(reg_str_off, d, soff)
+                vec_set(reg_str_len, d, slen)
+            }
+            x64_mov_rax_imm64(c, cc, ro_base + soff)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 3 {
+            cached_r = d
+            x64_mov_rax_imm64(c, cc, a)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+        } else if op == 4 {
+            cached_r = d
+            let slot = find_or_add_var(var_names, var_cnt, s)
+            x64_load_rax_rbp(c, cc, var_disp(slot))
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+        } else if op == 5 {
+            let slot = find_or_add_var(var_names, var_cnt, s)
+            if cached_r != a { x64_load_rax_rbp(c, cc, reg_disp(a)) }
+            x64_store_rax_rbp(c, cc, var_disp(slot))
+            cached_r = a
+        } else if op == 6 {
+            if cached_r != a { x64_load_rax_rbp(c, cc, reg_disp(a)) }
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 1); emit_u8(c, cc, 200)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+            cached_r = d
+        } else if op == 7 {
+            if cached_r != a { x64_load_rax_rbp(c, cc, reg_disp(a)) }
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 41); emit_u8(c, cc, 200)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+            cached_r = d
+        } else if op == 8 {
+            if cached_r != a { x64_load_rax_rbp(c, cc, reg_disp(a)) }
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 15); emit_u8(c, cc, 175); emit_u8(c, cc, 193)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+            cached_r = d
+        } else if op == 9 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 153)
+            emit_u8(c, cc, 72); emit_u8(c, cc, 247); emit_u8(c, cc, 249)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 10 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 153)
+            emit_u8(c, cc, 72); emit_u8(c, cc, 247); emit_u8(c, cc, 249)
+            emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 208)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 11 {
+            cached_r = -1
+            if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
+                let soff = vec_get(reg_str_off, a)
+                let slen = vec_get(reg_str_len, a)
+                x64_mov_rdi_imm64(c, cc, 1)
+                x64_mov_rsi_imm64(c, cc, ro_base + soff)
+                x64_mov_rdx_imm32(c, cc, slen)
+                emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 192); emit_u32(c, cc, 1)
+                emit_u8(c, cc, 15); emit_u8(c, cc, 5)
+            } else {
+                x64_load_arg_rbp(c, cc, 0, reg_disp(a))
+                let rel = print_int_pos - (buf_len(cc) + 5)
+                emit_u8(c, cc, 232)
+                emit_u32(c, cc, rel)
+            }
+        } else if op == 12 {
+            if a >= 0 and cached_r != a { x64_load_rax_rbp(c, cc, reg_disp(a)) }
+            cached_r = -1
+            x64_epilogue_ret(c, cc)
+        } else if op == 13 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            x64_emit_cmp(c, cc, 148)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 14 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            x64_emit_cmp(c, cc, 149)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 15 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            x64_emit_cmp(c, cc, 156)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 16 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            x64_emit_cmp(c, cc, 158)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 17 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            x64_emit_cmp(c, cc, 159)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 18 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            x64_emit_cmp(c, cc, 157)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 19 {
+            cached_r = -1
+            vec_set(lbl_pos, a, buf_len(cc))
+        } else if op == 20 {
+            cached_r = -1
+            let rel = vec_get(lbl_pos, a) - (buf_len(cc) + 5)
+            emit_u8(c, cc, 233)
+            emit_u32(c, cc, rel)
+        } else if op == 21 {
+            cached_r = -1
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 133); emit_u8(c, cc, 192)
+            let rel = vec_get(lbl_pos, b) - (buf_len(cc) + 6)
+            emit_u8(c, cc, 15); emit_u8(c, cc, 132)
+            emit_u32(c, cc, rel)
+        } else if op == 22 {
+            cached_r = -1
+            in_func = true
+            var_names = new_sbuf(64)
+            var_cnt = new_cnt()
+            cur_param_idx = 0
+            let fc = vec_get(fn_cnt, 0)
+            let mut found = -1
+            let mut fi = 0
+            while fi < fc {
+                if svec_get(fn_names, fi) == s { found = fi }
+                fi += 1
+            }
+            if found >= 0 {
+                vec_set(fn_pos, found, buf_len(cc))
+            } else {
+                svec_set(fn_names, fc, s)
+                vec_set(fn_pos, fc, buf_len(cc))
+                vec_set(fn_cnt, 0, fc + 1)
+            }
+            x64_prologue(c, cc, 2560)
+        } else if op == 23 {
+            cached_r = -1
+            if in_func {
+                x64_epilogue_ret(c, cc)
+                in_func = false
+            }
+        } else if op == 24 {
+            cached_r = -1
+            let slot = find_or_add_var(var_names, var_cnt, s)
+            x64_store_arg_rbp(c, cc, cur_param_idx, var_disp(slot))
+            cur_param_idx += 1
+        } else if op == 25 {
+            vec_set(arg_regs, arg_cnt, a)
+            arg_cnt += 1
+        } else if op == 26 {
+            cached_r = -1
+            let mut k = 0
+            while k < arg_cnt {
+                x64_load_rax_rbp(c, cc, reg_disp(vec_get(arg_regs, k)))
+                x64_push_rax(c, cc)
+                k += 1
+            }
+            let mut p = arg_cnt - 1
+            while p >= 0 {
+                x64_pop_reg(c, cc, p)
+                p -= 1
+            }
+            arg_cnt = 0
+            if s == "mmap_alloc" {
+                emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 254) // mov rsi, rdi
+                emit_u8(c, cc, 72); emit_u8(c, cc, 49); emit_u8(c, cc, 255)  // xor rdi, rdi
+                emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 194); emit_u32(c, cc, 3)  // PROT_RW
+                emit_u8(c, cc, 73); emit_u8(c, cc, 199); emit_u8(c, cc, 194); emit_u32(c, cc, 34) // MAP_PRIV|ANON
+                emit_u8(c, cc, 73); emit_u8(c, cc, 199); emit_u8(c, cc, 192); emit_u32(c, cc, -1) // fd = -1
+                emit_u8(c, cc, 77); emit_u8(c, cc, 49); emit_u8(c, cc, 201)  // xor r9, r9
+                emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 192); emit_u32(c, cc, 9)  // SYS_mmap
+                emit_u8(c, cc, 15); emit_u8(c, cc, 5)                        // syscall
+            } else if s == "mem_read64" {
+                emit_u8(c, cc, 72); emit_u8(c, cc, 139); emit_u8(c, cc, 7)   // mov rax, [rdi]
+            } else if s == "mem_write64" {
+                emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 55)  // mov [rdi], rsi
+                emit_u8(c, cc, 49); emit_u8(c, cc, 192)                      // xor eax, eax
+            } else {
+                let fc = vec_get(fn_cnt, 0)
+                let mut target = 0
+                let mut fi = 0
+                while fi < fc {
+                    if svec_get(fn_names, fi) == s { target = vec_get(fn_pos, fi) }
+                    fi += 1
+                }
+                let rel = target - (buf_len(cc) + 5)
+                emit_u8(c, cc, 232)
+                emit_u32(c, cc, rel)
+            }
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+        } else if op == 27 {
+            cached_r = -1
+            x64_exit0(c, cc)
+        } else if op == 28 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 33); emit_u8(c, cc, 200)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 29 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            x64_load_rcx_rbp(c, cc, reg_disp(b))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 9); emit_u8(c, cc, 200)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        } else if op == 30 {
+            cached_r = d
+            x64_load_rax_rbp(c, cc, reg_disp(a))
+            emit_u8(c, cc, 72); emit_u8(c, cc, 133); emit_u8(c, cc, 192)
+            emit_u8(c, cc, 15); emit_u8(c, cc, 148); emit_u8(c, cc, 192)
+            emit_u8(c, cc, 72); emit_u8(c, cc, 15); emit_u8(c, cc, 182); emit_u8(c, cc, 192)
+            x64_store_rax_rbp(c, cc, reg_disp(d))
+        }
+        i += 1
+    }
+
+    let pi_off = buf_len(cc)
+    x64_emit_print_int_helper(c, cc)
+    return pi_off
+}
+
+// --- Entry point ---
+if args_len() < 2 {
+    print("Usage: ti-ir-x64 <input.tib> [-o <out>]")
+    exit(1)
+}
+
+let in_path = args_get(1)
+let mut out_path = "a.out"
+if args_len() >= 4 and args_get(2) == "-o" {
+    out_path = args_get(3)
+}
+
+if !fs_exists(in_path) {
+    print("Error: cannot read .tib file: " + in_path)
+    exit(1)
+}
+
+let text = fs_read(in_path)
+let tn = len(text)
+let mut ti = 0
+let mut first = true
+let ir_op = vec_new()
+let ir_dst = vec_new()
+let ir_a = vec_new()
+let ir_b = vec_new()
+let ir_s = svec_new()
+let mut ir_cnt = 0
+
+while ti < tn {
+    let mut line = ""
+    while ti < tn and char_at(text, ti) != 10 {
+        if char_at(text, ti) != 13 {
+            line = line + chr(char_at(text, ti))
+        }
+        ti += 1
+    }
+    if ti < tn and char_at(text, ti) == 10 { ti += 1 }
+    if first {
+        if line != "TIB" {
+            print("Error: invalid .tib header")
+            exit(1)
+        }
+        first = false
+        continue
+    }
+    if len(line) == 0 { continue }
+    let mut p = 0
+    let ln = len(line)
+    let mut fld = 0
+    let mut f0 = ""
+    let mut f1 = ""
+    let mut f2 = ""
+    let mut f3 = ""
+    let mut f4 = ""
+    while p < ln {
+        let ch = char_at(line, p)
+        if ch == 124 and fld < 4 {
+            fld += 1
+        } else {
+            if fld == 0 { f0 = f0 + chr(ch) }
+            else if fld == 1 { f1 = f1 + chr(ch) }
+            else if fld == 2 { f2 = f2 + chr(ch) }
+            else if fld == 3 { f3 = f3 + chr(ch) }
+            else { f4 = f4 + chr(ch) }
+        }
+        p += 1
+    }
+    vec_push(ir_op, parse_signed_int(f0))
+    vec_push(ir_dst, parse_signed_int(f1))
+    vec_push(ir_a, parse_signed_int(f2))
+    vec_push(ir_b, parse_signed_int(f3))
+    svec_push(ir_s, tib_unesc(f4))
+    ir_cnt += 1
+}
+
+let lbl_pos = new_buf(1024)
+let fn_names = svec_new()
+let mut fki = 0
+while fki < 128 { svec_push(fn_names, "") fki += 1 }
+let fn_pos = new_buf(128)
+let fn_cnt = new_cnt()
+
+// Pass 1: measure layout, collect labels, function offsets, and rodata
+let c1 = new_buf(32768)
+let cc1 = new_cnt()
+let ro1 = new_buf(8192)
+let roc1 = new_cnt()
+let pi_off = compile_ir_pass(ir_cnt, ir_op, ir_dst, ir_a, ir_b, ir_s, c1, cc1, ro1, roc1, 4194424, lbl_pos, fn_names, fn_pos, fn_cnt, 0)
+let code_sz = buf_len(cc1)
+let ro_base = 4194424 + code_sz
+
+// Pass 2: emit final machine code with exact addresses
+let c2 = new_buf(32768)
+let cc2 = new_cnt()
+let ro2 = new_buf(8192)
+let roc2 = new_cnt()
+let _ = compile_ir_pass(ir_cnt, ir_op, ir_dst, ir_a, ir_b, ir_s, c2, cc2, ro2, roc2, ro_base, lbl_pos, fn_names, fn_pos, fn_cnt, pi_off)
+
+// Assemble ELF64
+let hdr_size = 120
+let ro_sz = buf_len(roc2)
+let total_sz = hdr_size + buf_len(cc2) + ro_sz
+let elf = new_buf(total_sz + 16)
+let ec = new_cnt()
+
+emit_u8(elf, ec, 127); emit_u8(elf, ec, 69); emit_u8(elf, ec, 76); emit_u8(elf, ec, 70)
+emit_u8(elf, ec, 2); emit_u8(elf, ec, 1); emit_u8(elf, ec, 1); emit_u8(elf, ec, 0)
+let mut z = 0
+while z < 8 { emit_u8(elf, ec, 0) z += 1 }
+emit_u16(elf, ec, 2); emit_u16(elf, ec, 62); emit_u32(elf, ec, 1)
+emit_u64(elf, ec, 4194424)
+emit_u64(elf, ec, 64); emit_u64(elf, ec, 0); emit_u32(elf, ec, 0)
+emit_u16(elf, ec, 64); emit_u16(elf, ec, 56); emit_u16(elf, ec, 1)
+emit_u16(elf, ec, 0); emit_u16(elf, ec, 0); emit_u16(elf, ec, 0)
+
+emit_u32(elf, ec, 1); emit_u32(elf, ec, 5)
+emit_u64(elf, ec, 0); emit_u64(elf, ec, 4194304); emit_u64(elf, ec, 4194304)
+emit_u64(elf, ec, total_sz); emit_u64(elf, ec, total_sz); emit_u64(elf, ec, 4096)
+
+let mut ci = 0
+while ci < buf_len(cc2) {
+    emit_u8(elf, ec, vec_get(c2, ci))
+    ci += 1
+}
+let mut ri = 0
+while ri < ro_sz {
+    emit_u8(elf, ec, vec_get(ro2, ri))
+    ri += 1
+}
+
+let rc = write_bytes_file(out_path, elf, ec)
+if rc == 0 {
+    print("Built IR->x86-64 ELF64: " + out_path + " (" + int_to_str(total_sz) + " bytes, " + int_to_str(buf_len(cc2)) + " bytes code, " + int_to_str(ro_sz) + " bytes rodata, unified .tib IR)")
+} else {
+    print("ti-ir-x64 failed (exit " + int_to_str(rc) + ")")
+    exit(1)
+}

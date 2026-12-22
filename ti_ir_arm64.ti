@@ -1,0 +1,692 @@
+// Titanium Unified IR -> ARM64 ELF64 Backend (ti_ir_arm64.ti)
+// Consumes .tib 3AC IR directly from ti_ir.ti: zero lexer, zero parser, zero C11, zero gcc, zero libc.
+
+// --- Pre-allocated byte buffer helpers (shares heap pointer across calls) ---
+fn new_buf(cap: int) -> Vec {
+    let b = vec_new()
+    let mut i = 0
+    while i < cap {
+        vec_push(b, 0)
+        i += 1
+    }
+    return b
+}
+
+fn new_sbuf(cap: int) -> SVec {
+    let b = svec_new()
+    let mut i = 0
+    while i < cap {
+        svec_push(b, "")
+        i += 1
+    }
+    return b
+}
+
+fn new_cnt() -> Vec {
+    let c = vec_new()
+    vec_push(c, 0)
+    return c
+}
+
+fn buf_len(cnt: Vec) -> int {
+    return vec_get(cnt, 0)
+}
+
+fn emit_u8(buf: Vec, cnt: Vec, v: int) {
+    let mut x = v % 256
+    if x < 0 { x += 256 }
+    let pos = vec_get(cnt, 0)
+    vec_set(buf, pos, x)
+    vec_set(cnt, 0, pos + 1)
+}
+
+fn emit_u16(buf: Vec, cnt: Vec, v: int) {
+    emit_u8(buf, cnt, v)
+    emit_u8(buf, cnt, v / 256)
+}
+
+fn emit_u32(buf: Vec, cnt: Vec, v: int) {
+    let mut x = v
+    if x < 0 { x = x + 4294967296 }
+    emit_u8(buf, cnt, x)
+    x = x / 256
+    emit_u8(buf, cnt, x)
+    x = x / 256
+    emit_u8(buf, cnt, x)
+    x = x / 256
+    emit_u8(buf, cnt, x)
+}
+
+fn emit_u64(buf: Vec, cnt: Vec, v: int) {
+    let lo = v % 4294967296
+    let mut u_lo = lo
+    if u_lo < 0 { u_lo = u_lo + 4294967296 }
+    let mut hi = (v - u_lo) / 4294967296
+    if hi < 0 { hi = hi + 4294967296 }
+    emit_u32(buf, cnt, u_lo)
+    emit_u32(buf, cnt, hi)
+}
+
+fn emit_str_bytes(buf: Vec, cnt: Vec, s: str) {
+    let n = len(s)
+    let mut i = 0
+    while i < n {
+        emit_u8(buf, cnt, char_at(s, i))
+        i += 1
+    }
+}
+
+fn hex_digit(n: int) -> str {
+    if n == 0 { return "0" }
+    if n == 1 { return "1" }
+    if n == 2 { return "2" }
+    if n == 3 { return "3" }
+    if n == 4 { return "4" }
+    if n == 5 { return "5" }
+    if n == 6 { return "6" }
+    if n == 7 { return "7" }
+    if n == 8 { return "8" }
+    if n == 9 { return "9" }
+    if n == 10 { return "a" }
+    if n == 11 { return "b" }
+    if n == 12 { return "c" }
+    if n == 13 { return "d" }
+    if n == 14 { return "e" }
+    return "f"
+}
+
+fn byte_to_hex(b: int) -> str {
+    let mut x = b % 256
+    if x < 0 { x += 256 }
+    return "\\x" + hex_digit(x / 16) + hex_digit(x % 16)
+}
+
+fn write_bytes_file(path: str, buf: Vec, cnt: Vec) -> int {
+    let n = buf_len(cnt)
+    let mut cmd = "bash -c \"printf '"
+    let mut i = 0
+    let mut first = true
+    while i < n {
+        cmd = cmd + byte_to_hex(vec_get(buf, i))
+        i += 1
+        if i % 512 == 0 or i == n {
+            if first { cmd = cmd + "'\" > '" + path + "'" first = false }
+            else { cmd = cmd + "'\" >> '" + path + "'" }
+            let rc = shell(cmd)
+            if rc != 0 { return rc }
+            cmd = "bash -c \"printf '"
+        }
+    }
+    return shell("chmod +x '" + path + "'")
+}
+
+// --- ARM64 Instruction Helpers (AArch64 little-endian) ---
+// Frame layout: 1024 bytes off x29
+//   r0..r63    -> slots 0..63   ([x29, #0 .. #504])
+//   local 0..63 -> slots 64..127 ([x29, #512 .. #1016])
+fn a64_prologue(c: Vec, cc: Vec) {
+    emit_u32(c, cc, 2847898621) // 0xa9bf7bfd: stp x29, x30, [sp, #-16]!
+    emit_u32(c, cc, 3509060607) // 0xd11003ff: sub sp, sp, #1024
+    emit_u32(c, cc, 2432697341) // 0x910003fd: mov x29, sp
+}
+
+fn a64_epilogue_ret(c: Vec, cc: Vec) {
+    emit_u32(c, cc, 2435318719) // 0x911003bf: add sp, x29, #1024
+    emit_u32(c, cc, 2831252477) // 0xa8c17bfd: ldp x29, x30, [sp], #16
+    emit_u32(c, cc, 3596551104) // 0xd65f03c0: ret
+}
+
+fn a64_imm_x0(c: Vec, cc: Vec, val: int) {
+    if val >= 0 and val < 65536 {
+        emit_u32(c, cc, 3531603968 + (val * 32)) // movz x0, #val
+        return
+    }
+    if val < 0 and val >= -65536 {
+        let nv = (0 - val) - 1
+        emit_u32(c, cc, 2457862144 + (nv * 32)) // movn x0, #nv
+        return
+    }
+    let mut lo = val % 65536
+    let mut hi = (val / 65536) % 65536
+    if lo < 0 { lo += 65536 }
+    if hi < 0 { hi += 65536 }
+    emit_u32(c, cc, 3531603968 + (lo * 32))
+    emit_u32(c, cc, 4070572032 + (hi * 32))
+}
+
+fn a64_load_x0(c: Vec, cc: Vec, slot: int) {
+    emit_u32(c, cc, 4181722016 + (slot * 1024)) // ldr x0, [x29, #(slot*8)]
+}
+
+fn a64_load_x1(c: Vec, cc: Vec, slot: int) {
+    emit_u32(c, cc, 4181722017 + (slot * 1024)) // ldr x1, [x29, #(slot*8)]
+}
+
+fn a64_store_x0(c: Vec, cc: Vec, slot: int) {
+    emit_u32(c, cc, 4177527712 + (slot * 1024)) // str x0, [x29, #(slot*8)]
+}
+
+fn a64_store_reg(c: Vec, cc: Vec, slot: int, reg: int) {
+    emit_u32(c, cc, 4177527712 + (slot * 1024) + reg) // str x<reg>, [x29, #(slot*8)]
+}
+
+fn a64_push_x0(c: Vec, cc: Vec) {
+    emit_u32(c, cc, 4162785248) // str x0, [sp, #-16]!
+}
+
+fn a64_pop_reg(c: Vec, cc: Vec, reg: int) {
+    emit_u32(c, cc, 4165011424 + reg) // ldr x<reg>, [sp], #16
+}
+
+fn a64_make_b(delta_bytes: int) -> int {
+    let mut imm = delta_bytes / 4
+    if imm < 0 { imm = imm + 67108864 }
+    imm = imm % 67108864
+    return 335544320 + imm // b rel26
+}
+
+fn a64_make_bl(delta_bytes: int) -> int {
+    let mut imm = delta_bytes / 4
+    if imm < 0 { imm = imm + 67108864 }
+    imm = imm % 67108864
+    return 2483027968 + imm // bl rel26
+}
+
+fn a64_make_cbz_x0(delta_bytes: int) -> int {
+    let mut imm = delta_bytes / 4
+    if imm < 0 { imm = imm + 524288 }
+    imm = imm % 524288
+    return 3019898880 + (imm * 32) // cbz x0, rel19
+}
+
+fn a64_make_adr_x1(delta_bytes: int) -> int {
+    let mut imm = delta_bytes
+    if imm < 0 { imm = imm + 2097152 }
+    imm = imm % 2097152
+    let immlo = imm % 4
+    let immhi = imm / 4
+    return 268435456 + (immlo * 536870912) + (immhi * 32) + 1 // adr x1, rel21
+}
+
+fn a64_exit0(c: Vec, cc: Vec) {
+    emit_u32(c, cc, 3531603968) // movz x0, #0
+    emit_u32(c, cc, 3531606952) // movz x8, #93 (SYS_exit)
+    emit_u32(c, cc, 3556769793) // svc #0
+}
+
+// Silicon-verified print_int subroutine (from ti_arm64_elf.ti)
+fn a64_emit_print_int_sub(c: Vec, cc: Vec) {
+    emit_u32(c, cc, 2847898621)
+    emit_u32(c, cc, 3506471935)
+    emit_u32(c, cc, 2432729057)
+    emit_u32(c, cc, 1384120649)
+    emit_u32(c, cc, 956301353)
+    emit_u32(c, cc, 3531604299)
+    emit_u32(c, cc, 3531604002)
+    emit_u32(c, cc, 2596997129)
+    emit_u32(c, cc, 2601222442)
+    emit_u32(c, cc, 285262154)
+    emit_u32(c, cc, 3506439201)
+    emit_u32(c, cc, 956301354)
+    emit_u32(c, cc, 2432697410)
+    emit_u32(c, cc, 2852717536)
+    emit_u32(c, cc, 3053453088)
+    emit_u32(c, cc, 3531604000)
+    emit_u32(c, cc, 3531606024)
+    emit_u32(c, cc, 3556769793)
+    emit_u32(c, cc, 2432730111)
+    emit_u32(c, cc, 2831252477)
+    emit_u32(c, cc, 3596551104)
+}
+
+// --- .tib loader helpers ---
+fn tib_unesc(s: str) -> str {
+    let n = len(s)
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        let ch = char_at(s, i)
+        if ch == 92 and i + 1 < n {
+            let nx = char_at(s, i + 1)
+            if nx == 110 { out = out + "\n" }
+            else if nx == 114 { out = out + "\r" }
+            else if nx == 116 { out = out + "\t" }
+            else if nx == 112 { out = out + "|" }
+            else if nx == 92 { out = out + "\\" }
+            else { out = out + chr(nx) }
+            i += 2
+        } else {
+            out = out + chr(ch)
+            i += 1
+        }
+    }
+    return out
+}
+
+fn parse_signed_int(s: str) -> int {
+    let n = len(s)
+    if n == 0 { return 0 }
+    let mut i = 0
+    let mut neg = false
+    if char_at(s, 0) == 45 {
+        neg = true
+        i = 1
+    }
+    let mut acc = 0
+    while i < n {
+        let ch = char_at(s, i)
+        if ch >= 48 and ch <= 57 {
+            acc = acc * 10 + (ch - 48)
+        } else {
+            break
+        }
+        i += 1
+    }
+    if neg { return 0 - acc }
+    return acc
+}
+
+fn find_or_add_var(names: SVec, cnt: Vec, name: str) -> int {
+    let n = vec_get(cnt, 0)
+    let mut i = 0
+    while i < n {
+        if svec_get(names, i) == name { return i }
+        i += 1
+    }
+    svec_set(names, n, name)
+    vec_set(cnt, 0, n + 1)
+    return n
+}
+
+fn reg_slot(r: int) -> int {
+    return r
+}
+
+fn var_slot(s: int) -> int {
+    return 256 + s
+}
+
+fn compile_ir_pass(
+    ir_cnt: int,
+    ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec,
+    c: Vec, cc: Vec, rodata: Vec, roc: Vec, ro_code_off: int,
+    lbl_pos: Vec, fn_names: SVec, fn_pos: Vec, fn_cnt: Vec,
+    print_int_pos: int
+) -> int {
+    let mut var_names = new_sbuf(64)
+    let mut var_cnt = new_cnt()
+    let reg_is_str = new_buf(256)
+    let reg_str_off = new_buf(256)
+    let reg_str_len = new_buf(256)
+    let arg_regs = new_buf(16)
+    let mut arg_cnt = 0
+    let mut cur_param_idx = 0
+    let mut in_func = false
+    let mut cached_r = -1
+
+    a64_prologue(c, cc)
+
+    let mut i = 0
+    while i < ir_cnt {
+        let op = vec_get(ir_op, i)
+        let d = vec_get(ir_dst, i)
+        let a = vec_get(ir_a, i)
+        let b = vec_get(ir_b, i)
+        let s = svec_get(ir_s, i)
+
+        if op == 1 or op == 3 {
+            a64_imm_x0(c, cc, a)
+            a64_store_x0(c, cc, reg_slot(d))
+            cached_r = d
+            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+        } else if op == 2 {
+            let soff = buf_len(roc)
+            emit_str_bytes(rodata, roc, s)
+            emit_u8(rodata, roc, 10)
+            let slen = len(s) + 1
+            if d >= 0 and d < 256 {
+                vec_set(reg_is_str, d, 1)
+                vec_set(reg_str_off, d, soff)
+                vec_set(reg_str_len, d, slen)
+            }
+        } else if op == 4 {
+            let slot = find_or_add_var(var_names, var_cnt, s)
+            a64_load_x0(c, cc, var_slot(slot))
+            a64_store_x0(c, cc, reg_slot(d))
+            cached_r = d
+            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+        } else if op == 5 {
+            let slot = find_or_add_var(var_names, var_cnt, s)
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            a64_store_x0(c, cc, var_slot(slot))
+            cached_r = a
+        } else if op == 6 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d
+            a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 2332098560) // 0x8b010000: add x0, x0, x1
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 7 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d
+            a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 3405840384) // 0xcb010000: sub x0, x0, x1
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 8 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d
+            a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 2600565760) // 0x9b017c00: mul x0, x0, x1
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 9 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d
+            a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 2596342784) // 0x9ac10c00: sdiv x0, x0, x1
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 10 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d
+            a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 2596342786) // 0x9ac10c02: sdiv x2, x0, x1
+            emit_u32(c, cc, 2600566848) // 0x9b018040: msub x0, x2, x1, x0
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 11 {
+            cached_r = -1
+            if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
+                let soff = vec_get(reg_str_off, a)
+                let slen = vec_get(reg_str_len, a)
+                emit_u32(c, cc, 3531604000) // movz x0, #1 (stdout)
+                let delta = (ro_code_off + soff) - buf_len(cc)
+                emit_u32(c, cc, a64_make_adr_x1(delta))
+                emit_u32(c, cc, 3531603970 + (slen * 32)) // movz x2, #slen
+                emit_u32(c, cc, 3531606024) // movz x8, #64 (SYS_write)
+                emit_u32(c, cc, 3556769793) // svc #0
+            } else {
+                a64_load_x0(c, cc, reg_slot(a))
+                let delta = print_int_pos - buf_len(cc)
+                emit_u32(c, cc, a64_make_bl(delta))
+            }
+        } else if op == 12 {
+            if a >= 0 and cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = -1
+            a64_epilogue_ret(c, cc)
+        } else if op == 13 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 3942711327); emit_u32(c, cc, 2594117600) // cmp; cset eq
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 14 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 3942711327); emit_u32(c, cc, 2594113504) // cmp; cset ne
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 15 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 3942711327); emit_u32(c, cc, 2594154464) // cmp; cset lt
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 16 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 3942711327); emit_u32(c, cc, 2594162656) // cmp; cset le
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 17 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 3942711327); emit_u32(c, cc, 2594166752) // cmp; cset gt
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 18 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 3942711327); emit_u32(c, cc, 2594158560) // cmp; cset ge
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 19 {
+            cached_r = -1
+            vec_set(lbl_pos, a, buf_len(cc))
+        } else if op == 20 {
+            cached_r = -1
+            let delta = vec_get(lbl_pos, a) - buf_len(cc)
+            emit_u32(c, cc, a64_make_b(delta))
+        } else if op == 21 {
+            cached_r = -1
+            a64_load_x0(c, cc, reg_slot(a))
+            let delta = vec_get(lbl_pos, b) - buf_len(cc)
+            emit_u32(c, cc, a64_make_cbz_x0(delta))
+        } else if op == 22 {
+            cached_r = -1
+            in_func = true
+            var_names = new_sbuf(64)
+            var_cnt = new_cnt()
+            cur_param_idx = 0
+            let fc = vec_get(fn_cnt, 0)
+            let mut found = -1
+            let mut fi = 0
+            while fi < fc {
+                if svec_get(fn_names, fi) == s { found = fi }
+                fi += 1
+            }
+            if found >= 0 {
+                vec_set(fn_pos, found, buf_len(cc))
+            } else {
+                svec_set(fn_names, fc, s)
+                vec_set(fn_pos, fc, buf_len(cc))
+                vec_set(fn_cnt, 0, fc + 1)
+            }
+            a64_prologue(c, cc)
+        } else if op == 23 {
+            cached_r = -1
+            if in_func {
+                a64_epilogue_ret(c, cc)
+                in_func = false
+            }
+        } else if op == 24 {
+            cached_r = -1
+            let slot = find_or_add_var(var_names, var_cnt, s)
+            a64_store_reg(c, cc, var_slot(slot), cur_param_idx)
+            cur_param_idx += 1
+        } else if op == 25 {
+            vec_set(arg_regs, arg_cnt, a)
+            arg_cnt += 1
+        } else if op == 26 {
+            cached_r = -1
+            let mut k = 0
+            while k < arg_cnt {
+                a64_load_x0(c, cc, reg_slot(vec_get(arg_regs, k)))
+                a64_push_x0(c, cc)
+                k += 1
+            }
+            let mut p = arg_cnt - 1
+            while p >= 0 {
+                a64_pop_reg(c, cc, p)
+                p -= 1
+            }
+            arg_cnt = 0
+            if s == "mmap_alloc" {
+                emit_u32(c, cc, 2852127713) // mov x1, x0
+                emit_u32(c, cc, 3531603968) // movz x0, #0
+                emit_u32(c, cc, 3531604066) // movz x2, #3 (PROT_RW)
+                emit_u32(c, cc, 3531605059) // movz x3, #34 (MAP_PRIV|ANON)
+                emit_u32(c, cc, 2457862148) // movn x4, #0 (fd = -1)
+                emit_u32(c, cc, 3531603973) // movz x5, #0 (off = 0)
+                emit_u32(c, cc, 3531611080) // movz x8, #222 (SYS_mmap)
+                emit_u32(c, cc, 3556769793) // svc #0
+            } else if s == "mem_read64" {
+                emit_u32(c, cc, 4181721088) // ldr x0, [x0]
+            } else if s == "mem_write64" {
+                emit_u32(c, cc, 4177526785) // str x1, [x0]
+                emit_u32(c, cc, 3531603968) // movz x0, #0
+            } else {
+                let fc = vec_get(fn_cnt, 0)
+                let mut target = 0
+                let mut fi = 0
+                while fi < fc {
+                    if svec_get(fn_names, fi) == s { target = vec_get(fn_pos, fi) }
+                    fi += 1
+                }
+                let delta = target - buf_len(cc)
+                emit_u32(c, cc, a64_make_bl(delta))
+            }
+            a64_store_x0(c, cc, reg_slot(d))
+            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+        } else if op == 27 {
+            cached_r = -1
+            a64_exit0(c, cc)
+        } else if op == 28 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 2315321344) // 0x8a010000: and x0, x0, x1
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 29 {
+            if cached_r != a { a64_load_x0(c, cc, reg_slot(a)) }
+            cached_r = d; a64_load_x1(c, cc, reg_slot(b))
+            emit_u32(c, cc, 2852192256) // 0xaa010000: orr x0, x0, x1
+            a64_store_x0(c, cc, reg_slot(d))
+        } else if op == 30 {
+            a64_load_x0(c, cc, reg_slot(a))
+            emit_u32(c, cc, 4043309087) // 0xf100001f: cmp x0, #0
+            emit_u32(c, cc, 2594117600) // cset eq
+            a64_store_x0(c, cc, reg_slot(d))
+        }
+        i += 1
+    }
+
+    let pi_off = buf_len(cc)
+    a64_emit_print_int_sub(c, cc)
+    return pi_off
+}
+
+// --- Entry point ---
+if args_len() < 2 {
+    print("Usage: ti-ir-arm64 <input.tib> [-o <out>]")
+    exit(1)
+}
+
+let in_path = args_get(1)
+let mut out_path = "a.out"
+if args_len() >= 4 and args_get(2) == "-o" {
+    out_path = args_get(3)
+}
+
+if !fs_exists(in_path) {
+    print("Error: cannot read .tib file: " + in_path)
+    exit(1)
+}
+
+let text = fs_read(in_path)
+let tn = len(text)
+let mut ti = 0
+let mut first = true
+let ir_op = vec_new()
+let ir_dst = vec_new()
+let ir_a = vec_new()
+let ir_b = vec_new()
+let ir_s = svec_new()
+let mut ir_cnt = 0
+
+while ti < tn {
+    let mut line = ""
+    while ti < tn and char_at(text, ti) != 10 {
+        if char_at(text, ti) != 13 {
+            line = line + chr(char_at(text, ti))
+        }
+        ti += 1
+    }
+    if ti < tn and char_at(text, ti) == 10 { ti += 1 }
+    if first {
+        if line != "TIB" {
+            print("Error: invalid .tib header")
+            exit(1)
+        }
+        first = false
+        continue
+    }
+    if len(line) == 0 { continue }
+    let mut p = 0
+    let ln = len(line)
+    let mut fld = 0
+    let mut f0 = ""
+    let mut f1 = ""
+    let mut f2 = ""
+    let mut f3 = ""
+    let mut f4 = ""
+    while p < ln {
+        let ch = char_at(line, p)
+        if ch == 124 and fld < 4 {
+            fld += 1
+        } else {
+            if fld == 0 { f0 = f0 + chr(ch) }
+            else if fld == 1 { f1 = f1 + chr(ch) }
+            else if fld == 2 { f2 = f2 + chr(ch) }
+            else if fld == 3 { f3 = f3 + chr(ch) }
+            else { f4 = f4 + chr(ch) }
+        }
+        p += 1
+    }
+    vec_push(ir_op, parse_signed_int(f0))
+    vec_push(ir_dst, parse_signed_int(f1))
+    vec_push(ir_a, parse_signed_int(f2))
+    vec_push(ir_b, parse_signed_int(f3))
+    svec_push(ir_s, tib_unesc(f4))
+    ir_cnt += 1
+}
+
+let lbl_pos = new_buf(1024)
+let fn_names = new_sbuf(128)
+let fn_pos = new_buf(128)
+let fn_cnt = new_cnt()
+
+// Pass 1: measure code size, collect labels, functions, rodata
+let c1 = new_buf(32768)
+let cc1 = new_cnt()
+let ro1 = new_buf(8192)
+let roc1 = new_cnt()
+let pi_off = compile_ir_pass(ir_cnt, ir_op, ir_dst, ir_a, ir_b, ir_s, c1, cc1, ro1, roc1, 0, lbl_pos, fn_names, fn_pos, fn_cnt, 0)
+let code_sz = buf_len(cc1)
+
+// Pass 2: emit final machine code with exact adr/bl/b/cbz offsets
+let c2 = new_buf(32768)
+let cc2 = new_cnt()
+let ro2 = new_buf(8192)
+let roc2 = new_cnt()
+let _ = compile_ir_pass(ir_cnt, ir_op, ir_dst, ir_a, ir_b, ir_s, c2, cc2, ro2, roc2, code_sz, lbl_pos, fn_names, fn_pos, fn_cnt, pi_off)
+
+// Assemble ELF64 (EM_AARCH64 = 183)
+let hdr_size = 120
+let ro_sz = buf_len(roc2)
+let total_sz = hdr_size + buf_len(cc2) + ro_sz
+let elf = new_buf(total_sz + 16)
+let ec = new_cnt()
+
+emit_u8(elf, ec, 127); emit_u8(elf, ec, 69); emit_u8(elf, ec, 76); emit_u8(elf, ec, 70)
+emit_u8(elf, ec, 2); emit_u8(elf, ec, 1); emit_u8(elf, ec, 1); emit_u8(elf, ec, 0)
+let mut z = 0
+while z < 8 { emit_u8(elf, ec, 0) z += 1 }
+emit_u16(elf, ec, 2); emit_u16(elf, ec, 183); emit_u32(elf, ec, 1)
+emit_u64(elf, ec, 4194424)
+emit_u64(elf, ec, 64); emit_u64(elf, ec, 0); emit_u32(elf, ec, 0)
+emit_u16(elf, ec, 64); emit_u16(elf, ec, 56); emit_u16(elf, ec, 1)
+emit_u16(elf, ec, 0); emit_u16(elf, ec, 0); emit_u16(elf, ec, 0)
+
+emit_u32(elf, ec, 1); emit_u32(elf, ec, 5)
+emit_u64(elf, ec, 0); emit_u64(elf, ec, 4194304); emit_u64(elf, ec, 4194304)
+emit_u64(elf, ec, total_sz); emit_u64(elf, ec, total_sz); emit_u64(elf, ec, 4096)
+
+let mut ci = 0
+while ci < buf_len(cc2) {
+    emit_u8(elf, ec, vec_get(c2, ci))
+    ci += 1
+}
+let mut ri = 0
+while ri < ro_sz {
+    emit_u8(elf, ec, vec_get(ro2, ri))
+    ri += 1
+}
+
+let rc = write_bytes_file(out_path, elf, ec)
+if rc == 0 {
+    print("Built IR->ARM64 ELF64: " + out_path + " (" + int_to_str(total_sz) + " bytes, " + int_to_str(buf_len(cc2)) + " bytes code, " + int_to_str(ro_sz) + " bytes rodata, unified .tib IR)")
+} else {
+    print("ti-ir-arm64 failed (exit " + int_to_str(rc) + ")")
+    exit(1)
+}

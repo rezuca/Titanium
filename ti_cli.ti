@@ -31,6 +31,17 @@ fn find_bin(env_key: str, local_name: str, fallback: str) -> str {
     return fallback
 }
 
+fn enforce_caps_if_manifest(cap_bin: str, src: str) -> bool {
+    if fs_exists("titanium.toml") {
+        let mrc = shell(sh_quote(cap_bin) + " " + sh_quote(src) + " --manifest titanium.toml")
+        if mrc != 0 {
+            print("Build blocked by CapabilityError (denied by titanium.toml)")
+            return false
+        }
+    }
+    return true
+}
+
 fn sh_quote(s: str) -> str {
     let mut out = "'"
     let mut i = 0
@@ -52,6 +63,7 @@ fn print_help() {
     print("  titanium ir <file.ti> [--no-opt]                         Dump 3-address Titanium IR")
     print("  titanium build <file.ti> -o <out>                        Build native binary")
     print("  titanium build --target x86_64|arm64 <file.ti> -o <out>  Direct ELF64 cross-compile")
+    print("  titanium ir-build --target x86_64|arm64|riscv64 <file.ti> -o <out> Unified .tib IR -> ELF64")
     print("  titanium check <file.ti>                                 Run static checks")
     print("  titanium fmt <file.ti> [--stdout]                        Format source file")
     print("  titanium lsp [--check <file.ti>]                         Start JSON-RPC LSP server")
@@ -69,6 +81,9 @@ if args_len() < 2 {
     let compiler = find_bin("TI_COMPILER_BIN", "titanium", "titanium")
     let elf_x64 = find_bin("TI_ELF_BIN", "ti-elf", "ti-elf")
     let elf_arm64 = find_bin("TI_ARM64_ELF_BIN", "ti-arm64-elf", "ti-arm64-elf")
+    let ir_x64 = find_bin("TI_IR_X64_BIN", "ti-ir-x64", "ti-ir-x64")
+    let ir_arm64 = find_bin("TI_IR_ARM64_BIN", "ti-ir-arm64", "ti-ir-arm64")
+    let ir_rv64 = find_bin("TI_IR_RISCV64_BIN", "ti-ir-riscv64", "ti-ir-riscv64")
     let lsp_bin = find_bin("TI_LSP_BIN", "ti-lsp", "ti-lsp")
     let pkg_bin = find_bin("TI_PKG_BIN", "ti-pkg", "ti-pkg")
     let cap_bin = find_bin("TI_CAP_BIN", "ti-cap", "ti-cap")
@@ -154,9 +169,12 @@ if args_len() < 2 {
                 let rc = shell(sh_quote(elf_arm64) + " " + sh_quote(src) + " -o " + sh_quote(out_p))
                 if rc != 0 { print("titanium build --target arm64 failed (exit " + int_to_str(rc) + ")") }
             } else {
-                print("Unknown target '" + arch + "' (supported: x86_64, arm64)")
+                print("Unknown target '" + arch + "' (supported: x86_64, arm64, riscv64)")
             }
         } else {
+            if !enforce_caps_if_manifest(cap_bin, args_get(2)) {
+                exit(1)
+            }
             let mut sh_cmd = sh_quote(compiler) + " build " + sh_quote(args_get(2))
             let mut bi = 3
             while bi < args_len() {
@@ -165,6 +183,48 @@ if args_len() < 2 {
             }
             let rc = shell(sh_cmd)
             if rc != 0 { print("titanium build failed (exit " + int_to_str(rc) + ")") }
+        }
+    } else if cmd == "ir-build" and args_len() >= 3 {
+        let mut arch = "x86_64"
+        let mut src = ""
+        let mut out_p = ""
+        let mut ai = 2
+        while ai < args_len() {
+            let a = args_get(ai)
+            if a == "--target" and ai + 1 < args_len() {
+                ai += 1
+                arch = args_get(ai)
+            } else if a == "-o" and ai + 1 < args_len() {
+                ai += 1
+                out_p = args_get(ai)
+            } else if len(src) == 0 {
+                src = a
+            }
+            ai += 1
+        }
+        if len(src) == 0 or len(out_p) == 0 {
+            print("Usage: titanium ir-build --target x86_64|arm64|riscv64 <file.ti> -o <out>")
+        } else {
+            let tdir = env_get("TMPDIR", "/tmp")
+            let tmp_tib = tdir + "/ti_ir_build.tib"
+            if !enforce_caps_if_manifest(cap_bin, src) {
+                exit(1)
+            }
+            let c_rc = shell(sh_quote(engine) + " " + sh_quote(src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
+            if c_rc != 0 {
+                print("titanium ir-build failed during IR emit (exit " + int_to_str(c_rc) + ")")
+            } else if arch == "x86_64" or arch == "amd64" {
+                let rc = shell(sh_quote(ir_x64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium ir-build --target x86_64 failed (exit " + int_to_str(rc) + ")") }
+            } else if arch == "arm64" or arch == "aarch64" {
+                let rc = shell(sh_quote(ir_arm64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium ir-build --target arm64 failed (exit " + int_to_str(rc) + ")") }
+            } else if arch == "riscv64" or arch == "rv64" {
+                let rc = shell(sh_quote(ir_rv64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium ir-build --target riscv64 failed (exit " + int_to_str(rc) + ")") }
+            } else {
+                print("Unknown target '" + arch + "' (supported: x86_64, arm64, riscv64)")
+            }
         }
     } else if cmd == "check" and args_len() >= 3 {
         let rc = shell(sh_quote(compiler) + " check " + sh_quote(args_get(2)))

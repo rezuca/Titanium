@@ -11,9 +11,12 @@ echo "[3/7] Building Titanium Engine (ti_ir.ti)..."
 echo "[4/7] Building unified CLI driver & REPL (ti_cli.ti, ti_repl.ti)..."
 ./bin/titanium build ti_cli.ti -o bin/ti-cli
 ./bin/titanium build ti_repl.ti -o bin/ti-repl
-echo "[5/7] Building direct ELF64 backends (x86-64 & ARM64)..."
+echo "[5/7] Building ELF64 & unified IR backends (x86-64, ARM64 & RISC-V 64)..."
 ./bin/titanium build ti_elf.ti -o bin/ti-elf
 ./bin/titanium build ti_arm64_elf.ti -o bin/ti-arm64-elf
+./bin/titanium build ti_ir_x64.ti -o bin/ti-ir-x64
+./bin/titanium build ti_ir_arm64.ti -o bin/ti-ir-arm64
+./bin/titanium build ti_ir_riscv64.ti -o bin/ti-ir-riscv64
 echo "[6/7] Building LSP, package manager & capability auditor (ti_lsp.ti, ti_pkg.ti, ti_cap.ti)..."
 ./bin/titanium build ti_lsp.ti -o bin/ti-lsp
 ./bin/titanium build ti_pkg.ti -o bin/ti-pkg

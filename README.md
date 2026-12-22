@@ -64,3 +64,17 @@ Additional verified bare-metal ELF64 sizes:
 
 ## Author
 Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
+
+## Unified `.tib` IR Backends & Bare-Metal OS
+
+A single `ti_ir.ti` frontend and optimizer (constant folding, `comptime`, algebraic identities, dead-code elimination) emits `.tib` 3AC IR straight to three freestanding ELF64 targets — zero C11, zero `gcc`, zero `libc`, zero linker:
+
+```sh
+./bin/ti-cli ir-build --target x86_64  os_bump.ti -o os_bump_x64
+./bin/ti-cli ir-build --target arm64   os_bump.ti -o os_bump_arm64
+./bin/ti-cli ir-build --target riscv64 os_bump.ti -o os_bump_rv64
+```
+
+- **Compile-time capability gate:** When `titanium.toml` is present, `ti-cli build` and `ti-cli ir-build` automatically run `ti-cap` and block compilation on unauthorized `fs`/`net`/`shell`/`env` calls.
+- **Bare-metal OS intrinsics:** `mmap_alloc`, `mem_read64`, and `mem_write64` lower directly to kernel syscalls (`SYS_mmap`, raw 64-bit loads/stores) on x86-64, ARM64, and RISC-V 64.
+- **Verified example:** `os_bump.ti` is a pure-Titanium page-backed bump allocator (8-byte alignment, OOM guard, O(1) reset), verified on both x86-64 and real ARM64 Termux hardware.

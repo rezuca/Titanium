@@ -2084,7 +2084,28 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
                     vec_set(reg_ck, d, 0)
                 }
             } else {
-                vec_set(reg_ck, d, 0)
+                let ak = vec_get(reg_ck, a)
+                let bk = vec_get(reg_ck, b)
+                let av = vec_get(reg_cv, a)
+                let bv = vec_get(reg_cv, b)
+                let mut folded_zero = false
+                if op == 8 and ((ak == 1 and av == 0) or (bk == 1 and bv == 0)) {
+                    folded_zero = true
+                } else if op == 7 and a == b {
+                    folded_zero = true
+                } else if op == 10 and bk == 1 and bv == 1 {
+                    folded_zero = true
+                }
+                if folded_zero {
+                    vec_set(ir_op, i, 1)
+                    vec_set(ir_a, i, 0)
+                    vec_set(ir_b, i, 0)
+                    vec_set(reg_ck, d, 1)
+                    vec_set(reg_cv, d, 0)
+                    folds += 1
+                } else {
+                    vec_set(reg_ck, d, 0)
+                }
             }
         } else if op >= 13 and op <= 18 {
             if vec_get(reg_ck, a) == 1 and vec_get(reg_ck, b) == 1 {
