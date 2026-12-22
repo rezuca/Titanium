@@ -11,3 +11,5 @@ out_x64
 out_arm64
 __pycache__/
 *.pyc
+.ti_build_tmp.c
+.ti_*.tmp
