@@ -1,0 +1,58 @@
+fn align8(n: int) -> int {
+    let rem = n % 8
+    if rem == 0 {
+        return n
+    }
+    return n + (8 - rem)
+}
+
+fn arena_init(cap: int) -> int {
+    let page = mmap_alloc(cap)
+    mem_write64(page + 0, page)
+    mem_write64(page + 8, 24)
+    mem_write64(page + 16, cap)
+    return page
+}
+
+fn arena_alloc(a: int, bytes: int) -> int {
+    let sz = align8(bytes)
+    let cur = mem_read64(a + 8)
+    let cap = mem_read64(a + 16)
+    if cur + sz > cap {
+        return 0
+    }
+    mem_write64(a + 8, cur + sz)
+    return a + cur
+}
+
+fn arena_used(a: int) -> int {
+    return mem_read64(a + 8)
+}
+
+fn arena_reset(a: int) -> int {
+    mem_write64(a + 8, 24)
+    return 0
+}
+
+let a = arena_init(4096)
+let p1 = arena_alloc(a, 16)
+let p2 = arena_alloc(a, 13)
+let p3 = arena_alloc(a, 8)
+mem_write64(p1 + 0, 111)
+mem_write64(p1 + 8, 222)
+mem_write64(p2 + 0, 333)
+mem_write64(p3 + 0, 444)
+let sum = mem_read64(p1 + 0) + mem_read64(p1 + 8) + mem_read64(p2 + 0) + mem_read64(p3 + 0)
+let used_before = arena_used(a)
+let oom = arena_alloc(a, 5000)
+let r = arena_reset(a)
+let used_after = arena_used(a)
+let p4 = arena_alloc(a, 16)
+mem_write64(p4 + 0, 999)
+let reused = mem_read64(p4 + 0)
+print("Titanium OS Bump Allocator")
+print(sum)
+print(used_before)
+print(oom)
+print(used_after)
+print(reused)
