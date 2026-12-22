@@ -116,7 +116,7 @@ map_set(mp, "k1", "v2")
 check("collections (Vec/SVec/Map)", popped == 20 and vec_len(nums) == 1 and svec_get(sv, 0) == "ALPHA" and svec_len(sv) == 2 and map_get(mp, "k1") == "v2" and map_has(mp, "k1") and not map_has(mp, "nope") and map_len(mp) == 1, stats)
 
 // 11. File I/O & chars
-let tf = "/tmp/ti_engine_suite_tmp.txt"
+let tf = ".ti_engine_suite_tmp.txt"
 fs_write(tf, "one")
 fs_append(tf, "-two")
 let fval = fs_read(tf)

@@ -100,7 +100,7 @@ fn emit_pop_reg(code: SVec, cc: Vec, reg: int) {
 }
 
 fn emit_ret_epilogue(code: SVec, cc: Vec) {
-    emit_u32(code, cc, 2432697279) // 0x910003bf: mov sp, x29
+    emit_u32(code, cc, 2432828351) // 0x910003bf: mov sp, x29
     emit_u32(code, cc, 2831252477) // 0xa8c17bfd: ldp x29, x30, [sp], #16
     emit_u32(code, cc, 3596551104) // 0xd65f03c0: ret
 }

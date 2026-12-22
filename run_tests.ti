@@ -124,7 +124,7 @@ test "enum, Result, Option, and data-binding match" {
     }
     assert(rv == "ready", "Result Ok match bind failed")
 
-    let r2 = fs_read_res("/tmp/definitely_missing_ti_suite.txt")
+    let r2 = fs_read_res("./definitely_missing_ti_suite.txt")
     assert(is_err(r2) == true, "fs_read_res err failed")
 
     let o1 = Some("hi")
@@ -155,12 +155,12 @@ test "JSON path and unescape" {
 }
 
 test "filesystem and cwd" {
-    let fp = "/tmp/ti_suite_io.tmp"
+    let fp = ".ti_suite_io.tmp"
     assert(fs_write(fp, "hello\n") == true, "fs_write failed")
     assert(fs_append(fp, "world\n") == true, "fs_append failed")
     assert(fs_exists(fp) == true, "fs_exists true failed")
     assert(str_contains(fs_read(fp), "world") == true, "fs_read failed")
-    assert(svec_len(fs_list_dir("/tmp")) > 0, "fs_list_dir failed")
+    assert(svec_len(fs_list_dir(".")) > 0, "fs_list_dir failed")
     assert(fs_remove(fp) == true, "fs_remove failed")
     assert(fs_exists(fp) == false, "fs_exists false failed")
     assert(len(cwd()) > 0, "cwd failed")

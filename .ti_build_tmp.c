@@ -342,33 +342,14 @@ TI_UNUSED static int64_t ti_gcc_build(const char *src_c, const char *out_exe) {
     if (pid < 0) return -1;
     int st = 0; waitpid(pid, &st, 0); return WIFEXITED(st) ? (int64_t)WEXITSTATUS(st) : -1;
 }
-typedef struct {
-    int64_t x;
-    int64_t y;
-} Vec2;
-
-typedef enum {
-    Status_Idle = 0,
-    Status_Running = 1,
-    Status_Done = 2,
-} Status;
-
-static int64_t Vec2__sum(Vec2 self);
-static int64_t Vec2__scaled_sum(Vec2 self, int64_t k);
-static Vec2 make_vec2(int64_t a, int64_t b);
+static int64_t fact(int64_t n);
 static int64_t fib(int64_t n);
-static void test_defer_order(TiSVec out);
 
-static int64_t Vec2__sum(Vec2 self) {
-    return ((self.x) + (self.y));
-}
-
-static int64_t Vec2__scaled_sum(Vec2 self, int64_t k) {
-    return ((((self.x) + (self.y))) * k);
-}
-
-static Vec2 make_vec2(int64_t a, int64_t b) {
-    return ((Vec2){ .x = a, .y = b });
+static int64_t fact(int64_t n) {
+    if ((n <= ((int64_t)1))) {
+    return ((int64_t)1);
+    }
+    return (n * fact((n - ((int64_t)1))));
 }
 
 static int64_t fib(int64_t n) {
@@ -378,151 +359,13 @@ static int64_t fib(int64_t n) {
     return (fib((n - ((int64_t)1))) + fib((n - ((int64_t)2))));
 }
 
-static void test_defer_order(TiSVec out) {
-    TiSVec _ignore = out;
-    printf("%s\n", "  defer: 1st (first)");
-    printf("%s\n", "  defer: 2nd (last)");
-}
-
 int main(int argc, char **argv) {
     g_ti_argc = argc; g_ti_argv = argv;
-    int64_t ANSWER = ((int64_t)42);
-    printf("%s\n", "=== Titanium Automated Test Suite ===");
-    {
-    ti_assert(((((int64_t)2) + (((int64_t)3) * ((int64_t)4))) == ((int64_t)14)), "precedence failed");
-    ti_assert(((((((int64_t)2) + ((int64_t)3))) * ((int64_t)4)) == ((int64_t)20)), "parens failed");
-    ti_assert(((((int64_t)10) % ((int64_t)3)) == ((int64_t)1)), "modulo failed");
-    ti_assert((fib(((int64_t)10)) == ((int64_t)55)), "fib(10) failed");
-    ti_assert((ANSWER == ((int64_t)42)), "const failed");
-    printf("  [PASS] %s\n", "arithmetic and precedence");
-    }
-    {
-    const char * q = "a\"b\\c";
-    ti_assert((((int64_t)strlen(q)) == ((int64_t)5)), "escaped len failed");
-    const char * ml = "line1\nline2";
-    ti_assert(ti_str_contains(ml, "line1"), "multiline start failed");
-    ti_assert(ti_str_contains(ml, "line2"), "multiline end failed");
-    const char * raw_json = "{\"k\":\"v\"}";
-    ti_assert((strcmp(ti_json_get(raw_json, "k"), "v") == 0), "raw json literal failed");
-    printf("  [PASS] %s\n", "C string escaping (quotes, backslashes, multiline)");
-    }
-    {
-    const char * user = "Rishad";
-    int64_t score = ((int64_t)100);
-    bool ok = true;
-    const char * msg = ti_str_concat(ti_str_concat(ti_str_concat(ti_str_concat(user, ":"), ti_int_to_str(score)), ":"), (ok ? "true" : "false"));
-    ti_assert((strcmp(msg, "Rishad:100:true") == 0), "interpolation failed");
-    printf("  [PASS] %s\n", "string interpolation");
-    }
-    {
-    Vec2 v = make_vec2(((int64_t)12), ((int64_t)30));
-    ti_assert(((v.x) == ((int64_t)12)), "field x failed");
-    ti_assert(((v.y) == ((int64_t)30)), "field y failed");
-    ti_assert((Vec2__sum(v) == ((int64_t)42)), "impl sum failed");
-    ti_assert((Vec2__scaled_sum(v, ((int64_t)2)) == ((int64_t)84)), "impl scaled_sum failed");
-    printf("  [PASS] %s\n", "struct, impl, and struct return");
-    }
-    {
-    TiVec_i64 nums = ti_vec_i64_new();
-    int64_t i = ((int64_t)0);
-    while ((i < ((int64_t)200))) {
-    ti_vec_i64_push(&nums, i);
-    i += ((int64_t)1);
-    }
-    ti_assert((((int64_t)nums.len) == ((int64_t)200)), "vec len failed");
-    ti_assert((ti_vec_i64_get(&nums, ((int64_t)0)) == ((int64_t)0)), "vec[0] failed");
-    ti_assert((ti_vec_i64_get(&nums, ((int64_t)199)) == ((int64_t)199)), "vec[199] failed");
-    TiSVec words = ti_svec_new();
-    int64_t j = ((int64_t)0);
-    while ((j < ((int64_t)64))) {
-    ti_svec_push(&words, "item");
-    j += ((int64_t)1);
-    }
-    ti_assert((((int64_t)words.len) == ((int64_t)64)), "svec len failed");
-    printf("  [PASS] %s\n", "arena-tracked Vec and SVec growth");
-    }
-    {
-    TiMap m = ti_map_new();
-    ti_map_set(&m, "lang", "titanium");
-    ti_map_set(&m, "db", "kerydb");
-    ti_map_set(&m, "lang", "titanium-native");
-    ti_assert((ti_map_len(m) == ((int64_t)2)), "map overwrite len failed");
-    ti_assert((ti_map_has(m, "db") == true), "map_has failed");
-    ti_assert((strcmp(ti_map_get(m, "lang"), "titanium-native") == 0), "map_get overwrite failed");
-    printf("  [PASS] %s\n", "HashMap");
-    }
-    {
-    int64_t st = Status_Running;
-    int64_t matched = ((int64_t)0);
-    { int64_t _ti_m = (int64_t)(st);
-    if (_ti_m == ((int64_t)Status_Idle)) {
-        matched = ((int64_t)1);
-    }
-    else if (_ti_m == ((int64_t)Status_Running)) {
-        matched = ((int64_t)2);
-    }
-    else if (_ti_m == ((int64_t)Status_Done)) {
-        matched = ((int64_t)3);
-    }
-    }
-    ti_assert((matched == ((int64_t)2)), "enum match failed");
-    TiResult r1 = ti_ok("ready");
-    const char * rv = "";
-    { TiResult _ti_m = r1;
-    if (_ti_m.is_ok) {
-        const char *v = _ti_m.ok;
-        rv = v;
-    }
-    else if (!_ti_m.is_ok) {
-        const char *e = _ti_m.err;
-        rv = e;
-    }
-    }
-    ti_assert((strcmp(rv, "ready") == 0), "Result Ok match bind failed");
-    TiResult r2 = ti_fs_read_res("/tmp/definitely_missing_ti_suite.txt");
-    ti_assert((ti_is_err(r2) == true), "fs_read_res err failed");
-    TiOption o1 = ti_some("hi");
-    TiOption o2 = ti_none();
-    ti_assert((ti_is_some(o1) == true), "is_some failed");
-    ti_assert((ti_is_none(o2) == true), "is_none failed");
-    ti_assert((strcmp(ti_unwrap_or(o2, "fb"), "fb") == 0), "unwrap_or failed");
-    printf("  [PASS] %s\n", "enum, Result, Option, and data-binding match");
-    }
-    {
-    ti_assert((ti_math_abs((-(((int64_t)7)))) == ((int64_t)7)), "math_abs failed");
-    ti_assert((ti_math_min(((int64_t)3), ((int64_t)9)) == ((int64_t)3)), "math_min failed");
-    ti_assert((ti_math_max(((int64_t)3), ((int64_t)9)) == ((int64_t)9)), "math_max failed");
-    ti_assert((ti_math_clamp(((int64_t)50), ((int64_t)0), ((int64_t)10)) == ((int64_t)10)), "math_clamp failed");
-    ti_assert((strcmp(ti_str_trim("  hi  "), "hi") == 0), "str_trim failed");
-    ti_assert((strcmp(ti_str_upper("ab"), "AB") == 0), "str_upper failed");
-    ti_assert((strcmp(ti_str_lower("XY"), "xy") == 0), "str_lower failed");
-    ti_assert((ti_str_contains("titanium", "tan") == true), "str_contains failed");
-    ti_assert((ti_str_starts_with("titanium", "ti") == true), "str_starts_with failed");
-    printf("  [PASS] %s\n", "std math and string helpers");
-    }
-    {
-    const char * j = "{\"choices\":[{\"message\":{\"content\":\"hi\\n\\\"ti\\\"\"}}]}";
-    const char * c = ti_json_get_path(j, "choices.0.message.content");
-    ti_assert(ti_str_contains(c, "hi"), "json_get_path hi failed");
-    ti_assert(ti_str_contains(c, "\"ti\""), "json_unescape quotes failed");
-    ti_assert((strcmp(ti_json_escape("a\"b\nc"), "a\\\"b\\nc") == 0), "json_escape failed");
-    printf("  [PASS] %s\n", "JSON path and unescape");
-    }
-    {
-    const char * fp = "/tmp/ti_suite_io.tmp";
-    ti_assert((ti_fs_write(fp, "hello\n") == true), "fs_write failed");
-    ti_assert((ti_fs_append(fp, "world\n") == true), "fs_append failed");
-    ti_assert((ti_fs_exists(fp) == true), "fs_exists true failed");
-    ti_assert((ti_str_contains(ti_fs_read(fp), "world") == true), "fs_read failed");
-    ti_assert((((int64_t)ti_fs_list_dir("/tmp").len) > ((int64_t)0)), "fs_list_dir failed");
-    ti_assert((ti_fs_remove(fp) == true), "fs_remove failed");
-    ti_assert((ti_fs_exists(fp) == false), "fs_exists false failed");
-    ti_assert((((int64_t)strlen(ti_cwd())) > ((int64_t)0)), "cwd failed");
-    printf("  [PASS] %s\n", "filesystem and cwd");
-    }
-    TiSVec dummy = ti_svec_new();
-    test_defer_order(dummy);
-    printf("%s\n", "=== ALL TESTS PASSED ===");
+    printf("%s\n", "Recursion on bare ELF64:");
+    printf("%" PRId64 "\n", fact(((int64_t)6)));
+    printf("%" PRId64 "\n", fact(((int64_t)10)));
+    printf("%" PRId64 "\n", fib(((int64_t)10)));
+    printf("%" PRId64 "\n", fib(((int64_t)15)));
     ti_arena_free();
     return 0;
 }

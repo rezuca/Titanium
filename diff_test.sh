@@ -1,8 +1,18 @@
 #!/usr/bin/env sh
 set -e
 
+T="${TMPDIR:-/tmp}"
+ARCH="$(uname -m)"
+if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
+    TARGET="arm64"
+    LABEL="ARM64 ELF64"
+else
+    TARGET="x86_64"
+    LABEL="x86-64 ELF64"
+fi
+
 SAMPLE="diff_sample.ti"
-cat << 'EOF' > "$SAMPLE"
+cat << 'TI' > "$SAMPLE"
 let a = 100
 let b = 7
 print(a / b)
@@ -23,10 +33,10 @@ if sum < 50 {
 } else {
     print(777)
 }
-EOF
+TI
 
 REC="diff_rec.ti"
-cat << 'EOF' > "$REC"
+cat << 'TI' > "$REC"
 fn fact(n: int) -> int {
     if n <= 1 {
         return 1
@@ -44,35 +54,35 @@ print(fact(6))
 print(fact(10))
 print(fib(10))
 print(fib(15))
-EOF
+TI
 
-echo "[1/3] Differential test: arithmetic, loops, if/else..."
-./bin/ti-cli run "$SAMPLE" > /tmp/ti_diff_vm.out
-./bin/titanium build "$SAMPLE" -o /tmp/ti_diff_c11
-/tmp/ti_diff_c11 > /tmp/ti_diff_c11.out
-./bin/ti-cli build --target x86_64 "$SAMPLE" -o /tmp/ti_diff_elf
-/tmp/ti_diff_elf > /tmp/ti_diff_elf.out
-diff -u /tmp/ti_diff_vm.out /tmp/ti_diff_c11.out
-diff -u /tmp/ti_diff_vm.out /tmp/ti_diff_elf.out
-echo "  PASS (IR VM == C11 == x86-64 ELF64)"
+echo "[1/3] Differential test: arithmetic, loops, if/else ($ARCH)..."
+./bin/ti-cli run "$SAMPLE" > "$T/ti_diff_vm.out"
+./bin/titanium build "$SAMPLE" -o "$T/ti_diff_c11"
+"$T/ti_diff_c11" > "$T/ti_diff_c11.out"
+./bin/ti-cli build --target "$TARGET" "$SAMPLE" -o "$T/ti_diff_elf"
+"$T/ti_diff_elf" > "$T/ti_diff_elf.out"
+diff -u "$T/ti_diff_vm.out" "$T/ti_diff_c11.out"
+diff -u "$T/ti_diff_vm.out" "$T/ti_diff_elf.out"
+echo "  PASS (IR VM == C11 == $LABEL)"
 
-echo "[2/3] Differential test: recursion & strings..."
-./bin/ti-cli run "$REC" > /tmp/ti_rec_vm.out
-./bin/titanium build "$REC" -o /tmp/ti_rec_c11
-/tmp/ti_rec_c11 > /tmp/ti_rec_c11.out
-./bin/ti-cli build --target x86_64 "$REC" -o /tmp/ti_rec_elf
-/tmp/ti_rec_elf > /tmp/ti_rec_elf.out
-diff -u /tmp/ti_rec_vm.out /tmp/ti_rec_c11.out
-diff -u /tmp/ti_rec_vm.out /tmp/ti_rec_elf.out
-echo "  PASS (IR VM == C11 == x86-64 ELF64)"
+echo "[2/3] Differential test: recursion & strings ($ARCH)..."
+./bin/ti-cli run "$REC" > "$T/ti_rec_vm.out"
+./bin/titanium build "$REC" -o "$T/ti_rec_c11"
+"$T/ti_rec_c11" > "$T/ti_rec_c11.out"
+./bin/ti-cli build --target "$TARGET" "$REC" -o "$T/ti_rec_elf"
+"$T/ti_rec_elf" > "$T/ti_rec_elf.out"
+diff -u "$T/ti_rec_vm.out" "$T/ti_rec_c11.out"
+diff -u "$T/ti_rec_vm.out" "$T/ti_rec_elf.out"
+echo "  PASS (IR VM == C11 == $LABEL)"
 
 echo "[3/3] Reproducible build check (bit-for-bit identical)..."
-./bin/ti-cli build --target x86_64 "$REC" -o /tmp/ti_repro_x64_1
-./bin/ti-cli build --target x86_64 "$REC" -o /tmp/ti_repro_x64_2
-cmp /tmp/ti_repro_x64_1 /tmp/ti_repro_x64_2
-./bin/ti-cli build --target arm64 "$REC" -o /tmp/ti_repro_arm_1
-./bin/ti-cli build --target arm64 "$REC" -o /tmp/ti_repro_arm_2
-cmp /tmp/ti_repro_arm_1 /tmp/ti_repro_arm_2
+./bin/ti-cli build --target x86_64 "$REC" -o "$T/ti_repro_x64_1"
+./bin/ti-cli build --target x86_64 "$REC" -o "$T/ti_repro_x64_2"
+cmp "$T/ti_repro_x64_1" "$T/ti_repro_x64_2"
+./bin/ti-cli build --target arm64 "$REC" -o "$T/ti_repro_arm_1"
+./bin/ti-cli build --target arm64 "$REC" -o "$T/ti_repro_arm_2"
+cmp "$T/ti_repro_arm_1" "$T/ti_repro_arm_2"
 echo "  PASS (x86-64 & ARM64 ELF64 bit-for-bit reproducible)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
