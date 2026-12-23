@@ -123,3 +123,4 @@ jobs:
           if ($rc -ne 42) { exit 1 }
           $joined = ($out -join ",").Trim()
           if ($joined -ne "120,42") { Write-Host "Expected 120,42 got $joined"; exit 1 }
+          exit 0
