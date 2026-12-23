@@ -427,7 +427,10 @@ fn x64_emit_print_int_helper(c: Vec, cc: Vec) {
     emit_u8(c, cc, 72); emit_u8(c, cc, 199); emit_u8(c, cc, 199); emit_u32(c, cc, 1)
     emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 202)
     emit_u8(c, cc, 15); emit_u8(c, cc, 5)
-    x64_epilogue_ret(c, cc)
+    // Match helper prologue (no callee-saved pushes); avoid corrupting rbx/r12-r15
+    emit_u8(c, cc, 72); emit_u8(c, cc, 137); emit_u8(c, cc, 236)
+    emit_u8(c, cc, 93)
+    emit_u8(c, cc, 195)
 }
 
 fn x64_emit_cmp(c: Vec, cc: Vec, cc_set: int) {
