@@ -353,6 +353,25 @@ fn rv_load_imm(c: Vec, cc: Vec, rd: int, val: int) {
         emit_u32(c, cc, rv_i(val, 0, 0, rd, 19)) // addi rd, x0, val
         return
     }
+    if val > 2147483647 and val <= 4294967295 {
+        // Unsigned 32-bit value (> 0x7fffffff): avoid RV64 lui sign-extension
+        let top20 = val / 4096
+        let bot12 = val % 4096
+        let top_hi = top20 / 2
+        rv_load_imm(c, cc, rd, top_hi)
+        emit_u32(c, cc, rv_i(1, rd, 1, rd, 19))  // slli rd, rd, 1
+        if top20 % 2 != 0 {
+            emit_u32(c, cc, rv_i(1, rd, 0, rd, 19)) // addi rd, rd, 1
+        }
+        emit_u32(c, cc, rv_i(12, rd, 1, rd, 19)) // slli rd, rd, 12
+        if bot12 > 2047 {
+            emit_u32(c, cc, rv_i(2047, rd, 0, rd, 19))
+            emit_u32(c, cc, rv_i(bot12 - 2047, rd, 0, rd, 19))
+        } else if bot12 != 0 {
+            emit_u32(c, cc, rv_i(bot12, rd, 0, rd, 19))
+        }
+        return
+    }
     let mut lo = val % 4096
     if lo >= 2048 { lo -= 4096 }
     if lo < -2048 { lo += 4096 }
