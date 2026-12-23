@@ -28,9 +28,81 @@ jobs:
           diff -u /tmp/out_x64.txt /tmp/out_arm64.txt
           diff -u /tmp/out_x64.txt /tmp/out_rv64.txt
           cat /tmp/out_x64.txt
-      - name: Verify Mach-O 64 and PE32+ emitters structurally
+      - name: Cross-compile & verify Mach-O 64 and PE32+ binaries
         run: |
-          printf 'print(20 + 22)\n' > /tmp/ci_cross.ti
-          ./bin/ti-cli ir-build --target macho /tmp/ci_cross.ti -o /tmp/ci_cross.macho
-          ./bin/ti-cli ir-build --target pe    /tmp/ci_cross.ti -o /tmp/ci_cross.exe
-          test -s /tmp/ci_cross.macho && test -s /tmp/ci_cross.exe
+          mkdir -p /tmp/ci_cross
+          cat > /tmp/ci_cross/ci_cross.ti << 'EOF'
+          let mut acc = 0
+          let mut i = 1
+          while i <= 6 {
+              if i % 2 == 0 {
+                  acc = acc + i * 3
+              }
+              i = i + 1
+          }
+          print(acc + 6)
+          EOF
+          ./bin/ti-cli ir-build --target macho /tmp/ci_cross/ci_cross.ti -o /tmp/ci_cross/ci_cross.macho
+          ./bin/ti-cli ir-build --target pe    /tmp/ci_cross/ci_cross.ti -o /tmp/ci_cross/ci_cross.exe
+          test -s /tmp/ci_cross/ci_cross.macho && test -s /tmp/ci_cross/ci_cross.exe
+          python3 - << 'PYEOF'
+          import struct
+          with open("/tmp/ci_cross/ci_cross.macho", "rb") as f:
+              m = f.read()
+          assert struct.unpack_from("<I", m, 0)[0] == 0xFEEDFACF, "bad MH_MAGIC_64"
+          assert struct.unpack_from("<I", m, 4)[0] == 0x0100000C, "bad CPU_TYPE_ARM64"
+          with open("/tmp/ci_cross/ci_cross.exe", "rb") as f:
+              p = f.read()
+          assert p[:2] == b"MZ" and p[64:68] == b"PE\x00\x00", "bad PE header"
+          assert struct.unpack_from("<H", p, 68)[0] == 0x8664, "bad AMD64 machine"
+          assert p[512:519] == b"\x48\x81\xec\x00\x02\x00\x00", "bad PE32+ x86-64 prologue"
+          vsize = struct.unpack_from("<I", p, 336)[0]
+          assert vsize > 16 and p[512 + vsize - 1] == 0xC3, "bad PE32+ x86-64 epilogue"
+          print(f"Verified Mach-O 64 header and PE32+ x86-64 codegen ({vsize} bytes .text)")
+          PYEOF
+      - name: Upload cross-compiled Mach-O & PE32+ artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-cross-binaries
+          path: |
+            /tmp/ci_cross/ci_cross.macho
+            /tmp/ci_cross/ci_cross.exe
+          retention-days: 1
+
+  macos-arm64-macho:
+    runs-on: macos-latest
+    needs: build-and-test
+    steps:
+      - name: Download cross-compiled Mach-O 64 binary
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-cross-binaries
+          path: /tmp/ci_cross
+      - name: Inspect, ad-hoc sign & execute Mach-O 64 ARM64 binary
+        run: |
+          file /tmp/ci_cross/ci_cross.macho
+          otool -hv /tmp/ci_cross/ci_cross.macho
+          codesign -s - --force /tmp/ci_cross/ci_cross.macho || true
+          chmod +x /tmp/ci_cross/ci_cross.macho
+          set +e
+          /tmp/ci_cross/ci_cross.macho
+          rc=$?
+          set -e
+          echo "Mach-O exit code: $rc"
+          test "$rc" -eq 42
+
+  windows-x64-pe:
+    runs-on: windows-latest
+    needs: build-and-test
+    steps:
+      - name: Download cross-compiled PE32+ binary
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-cross-binaries
+          path: ci_cross
+      - name: Execute PE32+ x86-64 binary & check exit code
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\ci_cross\ci_cross.exe" -NoNewWindow -Wait -PassThru
+          Write-Host "PE32+ exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 42) { exit 1 }

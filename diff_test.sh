@@ -178,6 +178,37 @@ grep -q "SRC|" "$T/ti_tco_smoke.tib.tiline"
 grep -q "auto-drop" "$T/os_sys_ad.ti"
 ./bin/ti-lsp --complete std_os.ti os_vec_ | grep -q "os_vec_push"
 ./bin/ti-doc std_os.ti | grep -q "os_arena_new"
-echo "  PASS (TCO parity, .tiline, NLL --emit, LSP --complete, ti-doc)"
+# Monomorphized generics smoke check
+cat > "$T/ti_mono_smoke.ti" << 'TISRC'
+fn first<T>(a: T, b: T) -> T {
+    return a
+}
+print(first(42, 99))
+print(first(7, 13))
+TISRC
+./bin/ti-ir "$T/ti_mono_smoke.ti" --run > "$T/ti_mono_vm.txt"
+grep -q "first__int" "$T/ti_mono_vm.txt"
+tail -n 2 "$T/ti_mono_vm.txt" | tr '\n' ' ' | grep -q "42 7"
+# Strict static error rejection checks (must exit non-zero)
+printf 'fn bad() -> int { return "no" }\n' > "$T/ti_bad_ret.ti"
+if ./bin/ti-ir "$T/ti_bad_ret.ti" > /dev/null 2>&1; then echo "FAIL: bad return accepted"; exit 1; fi
+printf 'fn add(a: int, b: int) -> int { return a + b }\nprint(add(1))\n' > "$T/ti_bad_arity.ti"
+if ./bin/ti-ir "$T/ti_bad_arity.ti" > /dev/null 2>&1; then echo "FAIL: bad arity accepted"; exit 1; fi
+printf 'trait Draw { fn draw() }\nimpl Draw for Box {}\n' > "$T/ti_bad_trait.ti"
+if ./bin/ti-ir "$T/ti_bad_trait.ti" > /dev/null 2>&1; then echo "FAIL: missing trait method accepted"; exit 1; fi
+# Mach-O 64 & PE32+ codegen smoke checks (2-pass branches/mod/locals)
+cat > "$T/ti_cross_smoke.ti" << 'TISRC'
+let mut acc = 0
+let mut i = 1
+while i <= 6 {
+    if i % 2 == 0 { acc = acc + i * 3 }
+    i = i + 1
+}
+print(acc + 6)
+TISRC
+./bin/ti-cli ir-build --target macho "$T/ti_cross_smoke.ti" -o "$T/ti_cross_smoke.macho" > /dev/null
+./bin/ti-cli ir-build --target pe    "$T/ti_cross_smoke.ti" -o "$T/ti_cross_smoke.exe"   > /dev/null
+test -s "$T/ti_cross_smoke.macho" && test -s "$T/ti_cross_smoke.exe"
+echo "  PASS (TCO parity, .tiline, NLL --emit, LSP --complete, ti-doc, mono, strict checks, trait contracts)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -163,6 +163,8 @@ let var_size = svec_new()
 let var_decl = vec_new()
 let var_last = vec_new()
 let var_freed = vec_new()
+let var_free_cnt = vec_new()
+let var_loop_drop = vec_new()
 
 let mut li = 0
 while li < lc {
@@ -195,6 +197,8 @@ while li < lc {
             vec_push(var_decl, li + 1)
             vec_push(var_last, li + 1)
             vec_push(var_freed, 0)
+            vec_push(var_free_cnt, 0)
+            vec_push(var_loop_drop, 0)
         }
     }
     li += 1
@@ -207,12 +211,45 @@ while vi < vc {
     let vn = svec_get(var_name, vi)
     let dline = vec_get(var_decl, vi)
     let mut scan = dline
+    let mut bdepth = 0
+    let mut ldepth = 0
+    let mut br_depth = 0
+    let mut pending_loop = false
+    let mut pending_br = false
+    let mut free_in_branch = 0
     while scan < lc {
         let sln = svec_get(lines, scan)
+        let is_loop_hdr = str_contains(sln, "while ") or str_contains(sln, "for ")
+        let is_else_hdr = str_contains(sln, "else")
+        if is_loop_hdr { pending_loop = true }
+        if str_contains(sln, "if ") and not is_else_hdr { pending_br = true }
+        if is_else_hdr { free_in_branch = 0 }
+        let mut bi = 0
+        let bln = len(sln)
+        while bi < bln {
+            let bc = char_at(sln, bi)
+            if bc == 123 {
+                bdepth += 1
+                if pending_loop { ldepth += 1 pending_loop = false }
+                if pending_br { br_depth += 1 pending_br = false }
+            } else if bc == 125 {
+                if ldepth > 0 and bdepth == ldepth { ldepth -= 1 }
+                if br_depth > 0 and bdepth == br_depth { br_depth -= 1 }
+                if bdepth > 0 { bdepth -= 1 }
+            }
+            bi += 1
+        }
         if line_has_ident(sln, vn) {
             vec_set(var_last, vi, scan + 1)
             if line_has_call(sln, "munmap") or line_has_call(sln, "os_vec_free") or line_has_call(sln, "os_map_free") {
                 vec_set(var_freed, vi, scan + 1)
+                if ldepth > 0 { vec_set(var_loop_drop, vi, scan + 1) }
+                if br_depth == 0 {
+                    vec_set(var_free_cnt, vi, vec_get(var_free_cnt, vi) + 1)
+                } else {
+                    free_in_branch += 1
+                    if free_in_branch > 1 { vec_set(var_free_cnt, vi, vec_get(var_free_cnt, vi) + 1) }
+                }
             } else if str_contains(sln, "return " + vn) {
                 vec_set(var_freed, vi, -1) // ownership escaped via return
             }
@@ -239,11 +276,19 @@ if len(emit_out) == 0 {
         let dl = vec_get(var_decl, ri)
         let ll = vec_get(var_last, ri)
         let fl = vec_get(var_freed, ri)
+        let fcnt = vec_get(var_free_cnt, ri)
+        let ldrop = vec_get(var_loop_drop, ri)
         if fl < 0 {
-            print("  [ESCAPED]   " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " (returned to caller)")
+            print("  [ESCAPED]     " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " (returned to caller)")
+            ok_cnt += 1
+        } else if fcnt > 1 {
+            print("  [DOUBLE-FREE] " + vn + " (" + vk + "): freed " + int_to_str(fcnt) + " times (last @ L" + int_to_str(fl) + ")")
+            ok_cnt += 1
+        } else if ldrop > 0 {
+            print("  [LOOP-DROP]   " + vn + " (" + vk + "): freed inside loop @ L" + int_to_str(ldrop) + " (may free every iteration)")
             ok_cnt += 1
         } else if fl > 0 {
-            print("  [OK]        " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " (freed @ L" + int_to_str(fl) + ")")
+            print("  [OK]          " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " (freed @ L" + int_to_str(fl) + ")")
             ok_cnt += 1
         } else {
             print("  [AUTO-DROP] " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " -> insert `" + drop_call_for(vk, vn, vs) + "` after L" + int_to_str(ll))

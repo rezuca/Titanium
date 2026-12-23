@@ -461,6 +461,49 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
         return ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 11, 0, -1, -1, -1, 0, ln, "struct_decl")
     }
 
+    if k == 1 and t == "impl" and p + 3 < tlen and svec_get(tk_t, p + 2) == "for" {
+        let tr_name = svec_get(tk_t, p + 1)
+        let ty_name = svec_get(tk_t, p + 3)
+        let mut ip = p + 4
+        while ip < tlen and svec_get(tk_t, ip) != "{" { ip += 1 }
+        if ip < tlen { ip += 1 }
+        let mut mlist = "|"
+        let mut depth = 1
+        while ip < tlen and depth > 0 {
+            let tok = svec_get(tk_t, ip)
+            if tok == "{" { depth += 1 ip += 1 }
+            else if tok == "}" { depth -= 1 ip += 1 }
+            else if depth == 1 and tok == "fn" and ip + 1 < tlen {
+                mlist = mlist + svec_get(tk_t, ip + 1) + "|"
+                ip += 2
+            } else {
+                ip += 1
+            }
+        }
+        vec_set(pos_b, 0, ip)
+        return ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 11, 0, -1, -1, -1, 0, ln, "impl_decl:" + tr_name + ":" + ty_name + ":" + mlist)
+    }
+
+    if k == 1 and t == "trait" {
+        let mut tp = p + 1
+        let mut tr_name = ""
+        if tp < tlen { tr_name = svec_get(tk_t, tp) tp += 1 }
+        while tp < tlen and svec_get(tk_t, tp) != "{" { tp += 1 }
+        if tp < tlen { tp += 1 }
+        let mut mlist = "|"
+        while tp < tlen and svec_get(tk_t, tp) != "}" {
+            if svec_get(tk_t, tp) == "fn" and tp + 1 < tlen {
+                mlist = mlist + svec_get(tk_t, tp + 1) + "|"
+                tp += 2
+            } else {
+                tp += 1
+            }
+        }
+        if tp < tlen { tp += 1 }
+        vec_set(pos_b, 0, tp)
+        return ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 11, 0, -1, -1, -1, 0, ln, "trait_decl:" + tr_name + ":" + mlist)
+    }
+
     if k == 1 and t == "enum" {
         let mut ep = p + 1
         let mut ename = ""
@@ -920,7 +963,11 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
         return 0
     }
     if k == 12 {
-        infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let ct = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        if ct == 2 {
+            print("error[TypeError] (line " + int_to_str(ln) + "): if condition cannot be str")
+            vec_set(errs, 0, vec_get(errs, 0) + 1)
+        }
         let saved = vec_get(sym_t, 0)
         infer_node(vec_get(nright, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         vec_set(sym_t, 0, saved)
@@ -932,7 +979,11 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
         return 0
     }
     if k == 13 {
-        infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let wt = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        if wt == 2 {
+            print("error[TypeError] (line " + int_to_str(ln) + "): while condition cannot be str")
+            vec_set(errs, 0, vec_get(errs, 0) + 1)
+        }
         let saved = vec_get(sym_t, 0)
         infer_node(vec_get(nright, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         vec_set(sym_t, 0, saved)
@@ -1029,30 +1080,85 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
     return 0
 }
 
-fn check_generics_node(id: int, fn_roots: Vec, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntype: Vec, nline: Vec, ntext: SVec, errs: Vec) {
+fn check_fn_returns(id: int, fn_name: str, decl_ret: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntype: Vec, nline: Vec, errs: Vec) {
     if id < 0 { return }
     let k = vec_get(nk, id)
-    if k == 4 or k == 13 {
-        check_generics_node(vec_get(nleft, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
-        check_generics_node(vec_get(nright, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
-        return
-    }
-    if k == 5 or k == 6 or k == 7 or k == 8 or k == 10 or k == 14 or k == 17 or k == 20 or k == 21 or k == 23 or k == 24 {
-        check_generics_node(vec_get(nleft, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
+    if k == 7 and decl_ret > 0 and decl_ret < 100 {
+        let got_t = vec_get(ntype, id)
+        if got_t > 0 and got_t < 100 and got_t != decl_ret {
+            print("error[TypeError] (line " + int_to_str(vec_get(nline, id)) + "): return type mismatch in '" + fn_name + "' (expected " + type_name(decl_ret) + ", found " + type_name(got_t) + ")")
+            vec_set(errs, 0, vec_get(errs, 0) + 1)
+        }
         return
     }
     if k == 11 {
         let mut cur = vec_get(nleft, id)
         while cur >= 0 {
-            check_generics_node(cur, fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
+            check_fn_returns(cur, fn_name, decl_ret, nk, nleft, nright, nextra, nnext, ntype, nline, errs)
             cur = vec_get(nnext, cur)
         }
         return
     }
     if k == 12 {
-        check_generics_node(vec_get(nleft, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
-        check_generics_node(vec_get(nright, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
-        check_generics_node(vec_get(nextra, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
+        check_fn_returns(vec_get(nright, id), fn_name, decl_ret, nk, nleft, nright, nextra, nnext, ntype, nline, errs)
+        check_fn_returns(vec_get(nextra, id), fn_name, decl_ret, nk, nleft, nright, nextra, nnext, ntype, nline, errs)
+        return
+    }
+    if k == 13 {
+        check_fn_returns(vec_get(nright, id), fn_name, decl_ret, nk, nleft, nright, nextra, nnext, ntype, nline, errs)
+        return
+    }
+}
+
+fn clone_ast_mono(id: int, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntype: Vec, nline: Vec, ntext: SVec, mono_types: Vec, base: int) -> int {
+    if id < 0 { return -1 }
+    let k = vec_get(nk, id)
+    let mut ty = vec_get(ntype, id)
+    if ty >= 100 and ty < 116 {
+        let sub = vec_get(mono_types, base + (ty - 100))
+        if sub > 0 { ty = sub }
+    }
+    let mut ex = vec_get(nextra, id)
+    if k == 15 or k == 14 {
+        if ex >= 100 and ex < 116 {
+            let sub_e = vec_get(mono_types, base + (ex - 100))
+            if sub_e > 0 { ex = sub_e }
+        }
+    } else if ex >= 0 {
+        ex = clone_ast_mono(ex, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, mono_types, base)
+    }
+    let nl = clone_ast_mono(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, mono_types, base)
+    let nr = clone_ast_mono(vec_get(nright, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, mono_types, base)
+    let nn = clone_ast_mono(vec_get(nnext, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, mono_types, base)
+    let cid = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, k, vec_get(nval, id), nl, nr, ex, ty, vec_get(nline, id), svec_get(ntext, id))
+    vec_set(nnext, cid, nn)
+    return cid
+}
+
+fn check_generics_node(id: int, fn_roots: Vec, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntype: Vec, nline: Vec, ntext: SVec, errs: Vec, mono_names: SVec, mono_fids: Vec, mono_types: Vec, mono_cnt: Vec) {
+    if id < 0 { return }
+    let k = vec_get(nk, id)
+    if k == 4 or k == 13 {
+        check_generics_node(vec_get(nleft, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
+        check_generics_node(vec_get(nright, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
+        return
+    }
+    if k == 5 or k == 6 or k == 7 or k == 8 or k == 10 or k == 14 or k == 17 or k == 20 or k == 21 or k == 23 or k == 24 {
+        check_generics_node(vec_get(nleft, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
+        return
+    }
+    if k == 11 {
+        let mut cur = vec_get(nleft, id)
+        while cur >= 0 {
+            check_generics_node(cur, fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
+            cur = vec_get(nnext, cur)
+        }
+        return
+    }
+    if k == 12 {
+        check_generics_node(vec_get(nleft, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
+        check_generics_node(vec_get(nright, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
+        check_generics_node(vec_get(nextra, id), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
         return
     }
     if k == 16 {
@@ -1060,7 +1166,7 @@ fn check_generics_node(id: int, fn_roots: Vec, nk: Vec, nleft: Vec, nright: Vec,
         let ln = vec_get(nline, id)
         let mut arg = vec_get(nleft, id)
         while arg >= 0 {
-            check_generics_node(arg, fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
+            check_generics_node(arg, fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
             arg = vec_get(nnext, arg)
         }
         // Look up matching function definition and unify generic type parameters (100..115)
@@ -1078,22 +1184,78 @@ fn check_generics_node(id: int, fn_roots: Vec, nk: Vec, nleft: Vec, nright: Vec,
             let mut prm = vec_get(nright, fid)
             let mut a2 = vec_get(nleft, id)
             let mut pidx = 1
+            let mut pc_cnt = 0
+            let mut pc_cur = prm
+            while pc_cur >= 0 { pc_cnt += 1 pc_cur = vec_get(nnext, pc_cur) }
+            let mut ac_cnt = 0
+            let mut ac_cur = a2
+            while ac_cur >= 0 { ac_cnt += 1 ac_cur = vec_get(nnext, ac_cur) }
+            if ac_cnt != pc_cnt {
+                print("error[ArityError] (line " + int_to_str(ln) + "): function '" + cname + "' expects " + int_to_str(pc_cnt) + " argument(s), got " + int_to_str(ac_cnt))
+                vec_set(errs, 0, vec_get(errs, 0) + 1)
+            }
+            let mut has_gen = false
+            let mut has_err = false
             while prm >= 0 and a2 >= 0 {
                 let pty = vec_get(nextra, prm)
                 let aty = vec_get(ntype, a2)
-                if pty >= 100 and pty < 116 and aty > 0 and aty < 100 {
-                    let gi = pty - 100
-                    let prev = vec_get(bound, gi)
-                    if prev == 0 {
-                        vec_set(bound, gi, aty)
-                    } else if prev != aty {
-                        print("error[TypeError] (line " + int_to_str(ln) + "): generic type mismatch in '" + cname + "' param #" + int_to_str(pidx) + ": expected " + type_name(prev) + ", found " + type_name(aty))
-                        vec_set(errs, 0, vec_get(errs, 0) + 1)
+                if pty >= 100 and pty < 116 {
+                    has_gen = true
+                    if aty > 0 and aty < 100 {
+                        let gi = pty - 100
+                        let prev = vec_get(bound, gi)
+                        if prev == 0 {
+                            vec_set(bound, gi, aty)
+                        } else if prev != aty {
+                            print("error[TypeError] (line " + int_to_str(ln) + "): generic type mismatch in '" + cname + "' param #" + int_to_str(pidx) + ": expected " + type_name(prev) + ", found " + type_name(aty))
+                            vec_set(errs, 0, vec_get(errs, 0) + 1)
+                            has_err = true
+                        }
                     }
                 }
                 prm = vec_get(nnext, prm)
                 a2 = vec_get(nnext, a2)
                 pidx += 1
+            }
+            if has_gen and not has_err {
+                // Build monomorphized name suffix from bound concrete types
+                let mut suffix = ""
+                let mut si = 0
+                while si < 16 {
+                    let bt = vec_get(bound, si)
+                    if bt > 0 { suffix = suffix + "__" + type_name(bt) }
+                    si += 1
+                }
+                if len(suffix) > 0 {
+                    let mname = cname + suffix
+                    svec_set(ntext, id, mname)
+                    let mut ret_t = vec_get(nextra, fid)
+                    if ret_t == 0 { ret_t = vec_get(ntype, fid) }
+                    if ret_t >= 100 and ret_t < 116 {
+                        let rt_sub = vec_get(bound, ret_t - 100)
+                        if rt_sub > 0 { vec_set(ntype, id, rt_sub) }
+                    } else if ret_t > 0 and ret_t < 100 {
+                        vec_set(ntype, id, ret_t)
+                    }
+                    let mc = vec_get(mono_cnt, 0)
+                    let mut exists = false
+                    let mut mi = 0
+                    while mi < mc {
+                        if svec_get(mono_names, mi) == mname { exists = true }
+                        mi += 1
+                    }
+                    if not exists and mc < 64 {
+                        svec_set(mono_names, mc, mname)
+                        vec_set(mono_fids, mc, fid)
+                        let base = mc * 16
+                        let mut ti = 0
+                        while ti < 16 {
+                            vec_set(mono_types, base + ti, vec_get(bound, ti))
+                            ti += 1
+                        }
+                        vec_set(mono_cnt, 0, mc + 1)
+                    }
+                }
             }
         }
         return
@@ -2467,6 +2629,48 @@ fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
     return hoisted
 }
 
+fn opt_prune_labels(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n <= 0 { return 0 }
+    let mut used = vec_new()
+    let mut uk = 0
+    while uk < 1024 { vec_push(used, 0) uk += 1 }
+    let mut i = 1
+    while i <= n {
+        let op = vec_get(ir_op, i)
+        if op == 20 {
+            let lbl = vec_get(ir_a, i)
+            if lbl >= 0 and lbl < 1024 { vec_set(used, lbl, 1) }
+        } else if op == 21 {
+            let lbl = vec_get(ir_b, i)
+            if lbl >= 0 and lbl < 1024 { vec_set(used, lbl, 1) }
+        }
+        i += 1
+    }
+    let mut removed = 0
+    let mut wr = 0
+    let mut rd = 1
+    while rd <= n {
+        let op = vec_get(ir_op, rd)
+        let a = vec_get(ir_a, rd)
+        if op == 19 and a >= 0 and a < 1024 and vec_get(used, a) == 0 {
+            removed += 1
+        } else {
+            wr += 1
+            if wr != rd {
+                vec_set(ir_op, wr, op)
+                vec_set(ir_dst, wr, vec_get(ir_dst, rd))
+                vec_set(ir_a, wr, a)
+                vec_set(ir_b, wr, vec_get(ir_b, rd))
+                svec_set(ir_s, wr, svec_get(ir_s, rd))
+            }
+        }
+        rd += 1
+    }
+    if removed > 0 { vec_set(ir_op, 0, wr) }
+    return removed
+}
+
 fn opt_dce(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
     let n = vec_get(ir_op, 0)
     if n <= 0 { return 0 }
@@ -3368,7 +3572,7 @@ fn expand_impl_methods(src: str) -> str {
         let had_nl = i < n
         if had_nl { i += 1 }
         let tl = str_trim(line)
-        if len(in_impl) == 0 and str_starts_with(tl, "impl ") {
+        if len(in_impl) == 0 and str_starts_with(tl, "impl ") and not str_contains(tl, " for ") {
             let rest = str_trim(substr(tl, 5, len(tl) - 5))
             let mut end_nm = 0
             while end_nm < len(rest) and is_an(char_at(rest, end_nm)) { end_nm += 1 }
@@ -3678,6 +3882,68 @@ if args_len() < 2 {
         }
     }
 
+    // Verify compile-time trait declarations against impl Trait for Type blocks
+    let mut tr_names = svec_new()
+    let mut tr_methods = svec_new()
+    let mut tr_cnt = 0
+    let mut tri = 0
+    while tri < vec_len(roots) {
+        let rn = vec_get(roots, tri)
+        let rt = svec_get(ntext, rn)
+        if vec_get(nk, rn) == 11 and len(rt) > 11 and substr(rt, 0, 11) == "trait_decl:" {
+            let rest = substr(rt, 11, len(rt) - 11)
+            let mut sep = 0
+            while sep < len(rest) and char_at(rest, sep) != 58 { sep += 1 }
+            svec_push(tr_names, substr(rest, 0, sep))
+            svec_push(tr_methods, substr(rest, sep + 1, len(rest) - sep - 1))
+            tr_cnt += 1
+        }
+        tri += 1
+    }
+    let mut tr_errs = 0
+    let mut imi = 0
+    while imi < vec_len(roots) {
+        let rn = vec_get(roots, imi)
+        let rt = svec_get(ntext, rn)
+        if vec_get(nk, rn) == 11 and len(rt) > 10 and substr(rt, 0, 10) == "impl_decl:" {
+            let rest = substr(rt, 10, len(rt) - 10)
+            let mut s1 = 0
+            while s1 < len(rest) and char_at(rest, s1) != 58 { s1 += 1 }
+            let mut s2 = s1 + 1
+            while s2 < len(rest) and char_at(rest, s2) != 58 { s2 += 1 }
+            let itrait = substr(rest, 0, s1)
+            let itype = substr(rest, s1 + 1, s2 - s1 - 1)
+            let imethods = substr(rest, s2 + 1, len(rest) - s2 - 1)
+            let mut ti_f = -1
+            let mut tj = 0
+            while tj < tr_cnt {
+                if svec_get(tr_names, tj) == itrait { ti_f = tj }
+                tj += 1
+            }
+            if ti_f < 0 {
+                print("error[TraitError] (line " + int_to_str(vec_get(nline, rn)) + "): unknown trait '" + itrait + "' in impl for '" + itype + "'")
+                tr_errs += 1
+            } else {
+                let req = svec_get(tr_methods, ti_f)
+                let rn_len = len(req)
+                let mut rp = 1
+                while rp < rn_len {
+                    let mut re = rp
+                    while re < rn_len and char_at(req, re) != 124 { re += 1 }
+                    if re > rp {
+                        let mname = substr(req, rp, re - rp)
+                        if not str_contains(imethods, "|" + mname + "|") {
+                            print("error[TraitError] (line " + int_to_str(vec_get(nline, rn)) + "): type '" + itype + "' missing required method '" + mname + "' for trait '" + itrait + "'")
+                            tr_errs += 1
+                        }
+                    }
+                    rp = re + 1
+                }
+            }
+        }
+        imi += 1
+    }
+
     // Collect payload enum constructors and rewrite Variant(expr) -> expr * 256 + tag
     let mut pv_names = svec_new()
     let mut pv_tags = vec_new()
@@ -3727,13 +3993,18 @@ if args_len() < 2 {
     let mut sy = 0
     while sy < 4096 { svec_push(sym_n, "") vec_push(sym_t, 0) sy += 1 }
     let mut errs = vec_new()
-    vec_push(errs, pv_errs)
+    vec_push(errs, pv_errs + tr_errs)
     let mut stats = vec_new()
     vec_push(stats, 0)
 
     let mut fi0 = 0
     while fi0 < vec_len(fn_roots) {
-        infer_node(vec_get(fn_roots, fi0), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let fnode = vec_get(fn_roots, fi0)
+        infer_node(fnode, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let dret = vec_get(nextra, fnode)
+        if dret > 0 and dret < 100 {
+            check_fn_returns(vec_get(nleft, fnode), svec_get(ntext, fnode), dret, nk, nleft, nright, nextra, nnext, ntype, nline, errs)
+        }
         fi0 += 1
     }
     let mut ri = 0
@@ -3741,15 +4012,41 @@ if args_len() < 2 {
         infer_node(vec_get(roots, ri), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         ri += 1
     }
+    let mono_names = svec_new()
+    let mono_fids = vec_new()
+    let mono_types = vec_new()
+    let mono_cnt = vec_new()
+    vec_push(mono_cnt, 0)
+    let mut m_init = 0
+    while m_init < 64 { svec_push(mono_names, "") vec_push(mono_fids, -1) m_init += 1 }
+    let mut mt_init = 0
+    while mt_init < 1024 { vec_push(mono_types, 0) mt_init += 1 }
+
+    let orig_fn_len = vec_len(fn_roots)
     let mut gfi = 0
-    while gfi < vec_len(fn_roots) {
-        check_generics_node(vec_get(fn_roots, gfi), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
+    while gfi < orig_fn_len {
+        check_generics_node(vec_get(fn_roots, gfi), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
         gfi += 1
     }
     let mut gri = 0
     while gri < vec_len(roots) {
-        check_generics_node(vec_get(roots, gri), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs)
+        check_generics_node(vec_get(roots, gri), fn_roots, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, errs, mono_names, mono_fids, mono_types, mono_cnt)
         gri += 1
+    }
+    // Instantiate monomorphized generic specializations and skip dead generic templates
+    let mc_tot = vec_get(mono_cnt, 0)
+    let mut mci = 0
+    while mci < mc_tot {
+        let src_fid = vec_get(mono_fids, mci)
+        let mname = svec_get(mono_names, mci)
+        let cloned = clone_ast_mono(src_fid, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, mono_types, mci * 16)
+        if cloned >= 0 {
+            svec_set(ntext, cloned, mname)
+            vec_set(nval, cloned, 0)
+            vec_push(fn_roots, cloned)
+            vec_set(nval, src_fid, 99)
+        }
+        mci += 1
     }
     if vec_get(errs, 0) > 0 {
         print("ti-ir aborted:", vec_get(errs, 0), "error(s)")
@@ -3824,7 +4121,10 @@ if args_len() < 2 {
         ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 27, 0, 0, 0, "")
         let mut fli = 0
         while fli < vec_len(fn_roots) {
-            lower_node(vec_get(fn_roots, fli), nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
+            let fr_id = vec_get(fn_roots, fli)
+            if vec_get(nval, fr_id) != 99 {
+                lower_node(fr_id, nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
+            }
             fli += 1
         }
 

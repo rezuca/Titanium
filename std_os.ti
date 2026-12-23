@@ -411,3 +411,70 @@ fn os_mem_eq(a: int, b: int, n: int) -> int {
     }
     return 1
 }
+
+// --- 2-Word Tagged Option & Result (arena-backed [tag, payload], full 64-bit values & pointers) ---
+fn os_opt_none(a: int) -> int {
+    let p = os_arena_alloc(a, 16)
+    let _ = mem_write64(p, 0)
+    let _ = mem_write64(p + 8, 0)
+    return p
+}
+
+fn os_opt_some(a: int, val: int) -> int {
+    let p = os_arena_alloc(a, 16)
+    let _ = mem_write64(p, 1)
+    let _ = mem_write64(p + 8, val)
+    return p
+}
+
+fn os_opt_is_some(opt: int) -> int {
+    return mem_read64(opt)
+}
+
+fn os_opt_unwrap_or(opt: int, fallback: int) -> int {
+    if mem_read64(opt) == 1 { return mem_read64(opt + 8) }
+    return fallback
+}
+
+fn os_res_ok(a: int, val: int) -> int {
+    let p = os_arena_alloc(a, 16)
+    let _ = mem_write64(p, 1)
+    let _ = mem_write64(p + 8, val)
+    return p
+}
+
+fn os_res_err(a: int, code: int) -> int {
+    let p = os_arena_alloc(a, 16)
+    let _ = mem_write64(p, 0)
+    let _ = mem_write64(p + 8, code)
+    return p
+}
+
+fn os_res_is_ok(res: int) -> int {
+    return mem_read64(res)
+}
+
+fn os_res_unwrap(res: int) -> int {
+    return mem_read64(res + 8)
+}
+
+// --- Freestanding NUL-terminated String Helpers ---
+fn os_str_len(ptr: int) -> int {
+    let mut i = 0
+    while mem_read8(ptr + i) != 0 {
+        i += 1
+    }
+    return i
+}
+
+fn os_str_eq(a: int, b: int) -> int {
+    let mut i = 0
+    while true {
+        let ca = mem_read8(a + i)
+        let cb = mem_read8(b + i)
+        if ca != cb { return 0 }
+        if ca == 0 { return 1 }
+        i += 1
+    }
+    return 1
+}
