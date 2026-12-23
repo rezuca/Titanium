@@ -252,7 +252,7 @@ print(os_str_len(s1))
 print(os_str_eq(s1, s2))
 print(os_str_eq(s1, s3))
 TISRC
-./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_smoke.ti" -o "$T/ti_std_os_elf" > /dev/null
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_smoke.ti" -o "$T/ti_std_os_elf" > /dev/null
 "$T/ti_std_os_elf" | tr '\n' ' ' | grep -q "0 1 9 77 1 0 42 5 2 1 0"
 echo "  PASS (std_os.ti Option/Result/string helpers)"
 
@@ -293,7 +293,7 @@ print(os_min(3, 8))
 print(os_max(3, 8))
 print(os_clamp(99, 0, 50))
 TISRC
-./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_ext.ti" -o "$T/ti_std_os_ext_elf" > /dev/null
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_ext.ti" -o "$T/ti_std_os_ext_elf" > /dev/null
 "$T/ti_std_os_ext_elf" | tr '\n' ' ' | grep -q "1 1 11 55 2 1 33 1 30 1 9 3 8 50"
 mkdir -p "$T/ti_pkg_smoke"
 (cd "$T/ti_pkg_smoke" && "$OLDPWD/bin/ti-pkg" init demo > /dev/null && "$OLDPWD/bin/ti-pkg" lock > /dev/null && "$OLDPWD/bin/ti-pkg" verify > /dev/null)
@@ -321,7 +321,7 @@ let _ = os_vec_reverse(v)
 print(os_vec_get(v, 0))
 print(os_vec_get(v, 2))
 TISRC
-./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_more.ti" -o "$T/ti_std_os_more_elf" > /dev/null
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_more.ti" -o "$T/ti_std_os_more_elf" > /dev/null
 "$T/ti_std_os_more_elf" | tr '\n' ' ' | grep -q "1 0 3 1"
 echo "  PASS (ti-doc const, negative lockfile verify, os_str_chr/os_vec_reverse)"
 
@@ -364,8 +364,8 @@ print(os_vec_min(v))
 print(os_vec_max(v))
 print(os_vec_product(v))
 TISRC
-./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_50.ti" -o "$T/ti_std_os_50_elf" > /dev/null
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_50.ti" -o "$T/ti_std_os_50_elf" > /dev/null
 "$T/ti_std_os_50_elf" | tr '\n' ' ' | grep -q -- "-1 4 16 1 16 1024 6 12 9 3 1 65 97 -42 1 3 1 3 6"
-echo "  PASS (std_os 46 new helpers, ti-doc impl, ti-lsp const, ti-pkg tree)"
+echo "  PASS (std_os 47 new helpers, ti-doc impl, ti-lsp const, ti-pkg tree)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
