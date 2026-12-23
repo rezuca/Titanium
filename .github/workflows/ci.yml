@@ -111,6 +111,9 @@ jobs:
       - name: Execute PE32+ x86-64 binary & check exit code
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath ".\ci_cross\ci_cross.exe" -NoNewWindow -Wait -PassThru
-          Write-Host "PE32+ exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 42) { exit 1 }
+          $out = & ".\ci_cross\ci_cross.exe"
+          $rc = $LASTEXITCODE
+          Write-Host "PE32+ stdout: $out"
+          Write-Host "PE32+ exit code: $rc"
+          if ($rc -ne 42) { exit 1 }
+          if ("$out".Trim() -ne "42") { exit 1 }

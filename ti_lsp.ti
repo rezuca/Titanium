@@ -31,7 +31,7 @@ fn find_symbol_decl_line(text: str, sym: str) -> int {
         while i < n and char_at(text, i) != 10 { i += 1 }
         let line = substr(text, ls, i - ls)
         if i < n { i += 1 }
-        if str_contains(line, "fn " + sym + "(") or str_contains(line, "fn " + sym + " ") or str_contains(line, "struct " + sym) or str_contains(line, "enum " + sym) {
+        if str_contains(line, "fn " + sym + "(") or str_contains(line, "fn " + sym + " ") or str_contains(line, "struct " + sym) or str_contains(line, "enum " + sym) or str_contains(line, "trait " + sym) {
             return line_no
         }
         line_no += 1
@@ -47,7 +47,7 @@ fn find_symbol_sig(text: str, sym: str) -> str {
         while i < n and char_at(text, i) != 10 { i += 1 }
         let line = substr(text, ls, i - ls)
         if i < n { i += 1 }
-        if str_contains(line, "fn " + sym + "(") or str_contains(line, "struct " + sym) or str_contains(line, "enum " + sym) {
+        if str_contains(line, "fn " + sym + "(") or str_contains(line, "struct " + sym) or str_contains(line, "enum " + sym) or str_contains(line, "trait " + sym) {
             return line
         }
     }
@@ -116,6 +116,7 @@ fn collect_completions(text: str, prefix: str, as_json: bool) -> str {
         if j + 3 <= ln and substr(line, j, 3) == "fn " { skip = 3 dk = 3 }
         else if j + 7 <= ln and substr(line, j, 7) == "struct " { skip = 7 dk = 22 }
         else if j + 5 <= ln and substr(line, j, 5) == "enum " { skip = 5 dk = 13 }
+        else if j + 6 <= ln and substr(line, j, 6) == "trait " { skip = 6 dk = 11 }
         if skip > 0 {
             let st = j + skip
             let mut e = st

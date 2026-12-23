@@ -178,6 +178,64 @@ fn x64_cmp_setcc(buf: Vec, cnt: Vec, cc_op: int) {
     emit_u8(buf, cnt, 72); emit_u8(buf, cnt, 15); emit_u8(buf, cnt, 182); emit_u8(buf, cnt, 192)
 }
 
+
+// Signed 64-bit decimal printer using kernel32 GetStdHandle(-11) + WriteFile
+// Input: rax = signed integer. Preserves callee-saved regs and 16B stack alignment.
+fn pe_emit_print_int_sub(code: Vec, cc: Vec, idata_rva: int) {
+    emit_u8(code, cc, 83)                                                        // push rbx
+    emit_u8(code, cc, 65); emit_u8(code, cc, 84)                                 // push r12
+    emit_u8(code, cc, 65); emit_u8(code, cc, 85)                                 // push r13
+    emit_u8(code, cc, 65); emit_u8(code, cc, 86)                                 // push r14
+    emit_u8(code, cc, 72); emit_u8(code, cc, 131); emit_u8(code, cc, 236); emit_u8(code, cc, 88) // sub rsp, 88
+    emit_u8(code, cc, 72); emit_u8(code, cc, 137); emit_u8(code, cc, 195)        // mov rbx, rax
+    emit_u8(code, cc, 69); emit_u8(code, cc, 49); emit_u8(code, cc, 246)         // xor r14d, r14d
+    emit_u8(code, cc, 72); emit_u8(code, cc, 133); emit_u8(code, cc, 219)        // test rbx, rbx
+    emit_u8(code, cc, 125); emit_u8(code, cc, 6)                                 // jge +6
+    emit_u8(code, cc, 72); emit_u8(code, cc, 247); emit_u8(code, cc, 219)        // neg rbx
+    emit_u8(code, cc, 65); emit_u8(code, cc, 255); emit_u8(code, cc, 198)        // inc r14d
+    emit_u8(code, cc, 76); emit_u8(code, cc, 141); emit_u8(code, cc, 100); emit_u8(code, cc, 36); emit_u8(code, cc, 79) // lea r12, [rsp+79]
+    emit_u8(code, cc, 65); emit_u8(code, cc, 198); emit_u8(code, cc, 4); emit_u8(code, cc, 36); emit_u8(code, cc, 10)   // mov byte [r12], '\n'
+    emit_u8(code, cc, 65); emit_u8(code, cc, 189); emit_u32(code, cc, 1)         // mov r13d, 1
+    emit_u8(code, cc, 72); emit_u8(code, cc, 199); emit_u8(code, cc, 193); emit_u32(code, cc, 10) // mov rcx, 10
+    // loop (29 bytes)
+    emit_u8(code, cc, 72); emit_u8(code, cc, 137); emit_u8(code, cc, 216)        // mov rax, rbx
+    emit_u8(code, cc, 49); emit_u8(code, cc, 210)                                // xor edx, edx
+    emit_u8(code, cc, 72); emit_u8(code, cc, 247); emit_u8(code, cc, 241)        // div rcx
+    emit_u8(code, cc, 72); emit_u8(code, cc, 137); emit_u8(code, cc, 195)        // mov rbx, rax
+    emit_u8(code, cc, 128); emit_u8(code, cc, 194); emit_u8(code, cc, 48)        // add dl, '0'
+    emit_u8(code, cc, 73); emit_u8(code, cc, 255); emit_u8(code, cc, 204)        // dec r12
+    emit_u8(code, cc, 65); emit_u8(code, cc, 136); emit_u8(code, cc, 20); emit_u8(code, cc, 36) // mov [r12], dl
+    emit_u8(code, cc, 65); emit_u8(code, cc, 255); emit_u8(code, cc, 197)        // inc r13d
+    emit_u8(code, cc, 72); emit_u8(code, cc, 133); emit_u8(code, cc, 219)        // test rbx, rbx
+    emit_u8(code, cc, 117); emit_u8(code, cc, 227)                               // jne -29 (0xE3)
+    // optional '-' sign
+    emit_u8(code, cc, 69); emit_u8(code, cc, 133); emit_u8(code, cc, 246)        // test r14d, r14d
+    emit_u8(code, cc, 116); emit_u8(code, cc, 11)                                // jz +11
+    emit_u8(code, cc, 73); emit_u8(code, cc, 255); emit_u8(code, cc, 204)        // dec r12
+    emit_u8(code, cc, 65); emit_u8(code, cc, 198); emit_u8(code, cc, 4); emit_u8(code, cc, 36); emit_u8(code, cc, 45) // mov byte [r12], '-'
+    emit_u8(code, cc, 65); emit_u8(code, cc, 255); emit_u8(code, cc, 197)        // inc r13d
+    // GetStdHandle(-11)
+    emit_u8(code, cc, 185); emit_u32(code, cc, 4294967285)                       // mov ecx, -11
+    emit_u8(code, cc, 255); emit_u8(code, cc, 21)                                // call [rip+disp]
+    let n1 = 4096 + vec_get(cc, 0) + 4
+    emit_u32(code, cc, (idata_rva + 80) - n1)
+    // WriteFile(handle, r12, r13d, &written, NULL)
+    emit_u8(code, cc, 72); emit_u8(code, cc, 137); emit_u8(code, cc, 193)        // mov rcx, rax
+    emit_u8(code, cc, 76); emit_u8(code, cc, 137); emit_u8(code, cc, 226)        // mov rdx, r12
+    emit_u8(code, cc, 69); emit_u8(code, cc, 137); emit_u8(code, cc, 232)        // mov r8d, r13d
+    emit_u8(code, cc, 76); emit_u8(code, cc, 141); emit_u8(code, cc, 76); emit_u8(code, cc, 36); emit_u8(code, cc, 40) // lea r9, [rsp+40]
+    emit_u8(code, cc, 72); emit_u8(code, cc, 199); emit_u8(code, cc, 68); emit_u8(code, cc, 36); emit_u8(code, cc, 32); emit_u32(code, cc, 0) // mov qword [rsp+32], 0
+    emit_u8(code, cc, 255); emit_u8(code, cc, 21)                                // call [rip+disp]
+    let n2 = 4096 + vec_get(cc, 0) + 4
+    emit_u32(code, cc, (idata_rva + 88) - n2)
+    emit_u8(code, cc, 72); emit_u8(code, cc, 131); emit_u8(code, cc, 196); emit_u8(code, cc, 88) // add rsp, 88
+    emit_u8(code, cc, 65); emit_u8(code, cc, 94)                                 // pop r14
+    emit_u8(code, cc, 65); emit_u8(code, cc, 93)                                 // pop r13
+    emit_u8(code, cc, 65); emit_u8(code, cc, 92)                                 // pop r12
+    emit_u8(code, cc, 91)                                                        // pop rbx
+    emit_u8(code, cc, 195)                                                       // ret
+}
+
 fn vreg_off(r: int) -> int {
     return 256 + ((r % 32) * 8)
 }
@@ -255,6 +313,7 @@ let reg_is_str = new_buf(256)
 let reg_str_off = new_buf(256)
 let reg_str_len = new_buf(256)
 let mut pe_idata_rva = 8192
+let mut pe_print_int_pos = 0
 
 let mut code = new_buf(12288)
 let mut cc = new_cnt()
@@ -432,6 +491,11 @@ while pass < 2 {
                 // add rsp, 48
                 emit_u8(code, cc, 72); emit_u8(code, cc, 131); emit_u8(code, cc, 196); emit_u8(code, cc, 48)
             } else {
+                x64_load_rax_off(code, cc, vreg_off(a))
+                emit_u8(code, cc, 232) // call rel32 pe_print_int_sub
+                let mut pr = 0
+                if pass == 1 { pr = pe_print_int_pos - (vec_get(cc, 0) + 4) }
+                emit_u32(code, cc, pr)
                 last_vreg = a
             }
         } else if op == 13 {
@@ -479,8 +543,14 @@ while pass < 2 {
         }
         k += 1
     }
+    // Fallback epilogue inside pass so pe_print_int_pos is resolved cleanly
+    x64_load_rax_off(code, cc, vreg_off(last_vreg))
+    emit_u8(code, cc, 72); emit_u8(code, cc, 129); emit_u8(code, cc, 196); emit_u32(code, cc, 512)
+    emit_u8(code, cc, 195)
+    pe_print_int_pos = vec_get(cc, 0)
+    pe_emit_print_int_sub(code, cc, pe_idata_rva)
     if pass == 0 {
-        let sz0 = vec_get(cc, 0) + 16
+        let sz0 = vec_get(cc, 0)
         let mut span0 = ((sz0 + 4095) / 4096) * 4096
         if span0 < 4096 { span0 = 4096 }
         pe_idata_rva = 4096 + span0
@@ -488,10 +558,6 @@ while pass < 2 {
     pass += 1
 }
 
-// Fallback epilogue (if input lacked HALT)
-x64_load_rax_off(code, cc, vreg_off(last_vreg))
-emit_u8(code, cc, 72); emit_u8(code, cc, 129); emit_u8(code, cc, 196); emit_u32(code, cc, 512)
-emit_u8(code, cc, 195)
 let code_sz = vec_get(cc, 0)
 
 // Build minimal .idata section for kernel32.dll (ExitProcess, GetStdHandle, WriteFile)

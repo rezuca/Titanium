@@ -86,6 +86,12 @@ while i <= n {
             if len(doc_buf) > 0 { md = md + doc_buf + "\n\n" }
             doc_buf = ""
             en_cnt += 1
+        } else if has_pref(ln, "trait ") {
+            let sig = strip_open_brace(ln)
+            md = md + "## trait `" + sig + "`\n\n"
+            if len(doc_buf) > 0 { md = md + doc_buf + "\n\n" }
+            doc_buf = ""
+            st_cnt += 1
         } else if len(ln) == 0 {
             // Keep pending doc comment only if immediately before decl? Reset on blank line
             doc_buf = ""
