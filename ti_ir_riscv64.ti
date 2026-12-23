@@ -632,8 +632,10 @@ fn compile_ir_pass(
         } else if op == 21 {
             cached_r = -1
             rv_load_vreg(c, cc, 5, a, reg_map)
-            let delta = vec_get(lbl_pos, b) - buf_len(cc)
-            emit_u32(c, cc, rv_b(delta, 0, 5, 0)) // beq t0, x0, label
+            // Always emit 2-instr trampoline (8 bytes) so pass1/pass2 match and range is +-1 MB
+            emit_u32(c, cc, rv_b(8, 0, 5, 1))         // bne t0, x0, +8 (skip j)
+            let j_delta = vec_get(lbl_pos, b) - buf_len(cc)
+            emit_u32(c, cc, rv_j(j_delta, 0))         // j label
         } else if op == 22 {
             let mut f_end = i + 1
             while f_end < ir_cnt and vec_get(ir_op, f_end) != 23 { f_end += 1 }
