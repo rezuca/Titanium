@@ -1010,3 +1010,781 @@ fn os_vec_dedup_sorted(v: int) -> int {
     let _ = mem_write64(v + 8, w)
     return w
 }
+
+// --- Bit Manipulation & Packed Flags (12) ---
+fn os_bit_toggle(mask: int, idx: int) -> int {
+    if os_bit_test(mask, idx) == 1 { return os_bit_clear(mask, idx) }
+    return os_bit_set(mask, idx)
+}
+
+fn os_bit_mask(width: int) -> int {
+    if width <= 0 { return 0 }
+    if width >= 62 { return os_pow_int(2, 62) - 1 }
+    return os_pow_int(2, width) - 1
+}
+
+fn os_bit_extract(val: int, start: int, width: int) -> int {
+    let shifted = val / os_pow_int(2, start)
+    return shifted % os_pow_int(2, width)
+}
+
+fn os_bit_insert(val: int, field: int, start: int, width: int) -> int {
+    let mul = os_pow_int(2, start)
+    let cur = os_bit_extract(val, start, width)
+    let masked = field % os_pow_int(2, width)
+    return val - cur * mul + masked * mul
+}
+
+fn os_ctz(x: int) -> int {
+    if x == 0 { return 64 }
+    let mut n = x
+    let mut c = 0
+    while n % 2 == 0 {
+        n = n / 2
+        c += 1
+    }
+    return c
+}
+
+fn os_clz32(x: int) -> int {
+    if x <= 0 { return 32 }
+    let mut n = x
+    let mut bits = 0
+    while n > 0 {
+        n = n / 2
+        bits += 1
+    }
+    if bits >= 32 { return 0 }
+    return 32 - bits
+}
+
+fn os_parity(x: int) -> int {
+    return os_popcount(x) % 2
+}
+
+fn os_is_bit_subset(sub: int, sup: int) -> int {
+    let mut i = 0
+    while i < 62 {
+        if os_bit_test(sub, i) == 1 and os_bit_test(sup, i) == 0 { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_bits_union(a: int, b: int) -> int {
+    let mut out = a
+    let mut i = 0
+    while i < 62 {
+        if os_bit_test(b, i) == 1 { out = os_bit_set(out, i) }
+        i += 1
+    }
+    return out
+}
+
+fn os_bits_intersect(a: int, b: int) -> int {
+    let mut out = 0
+    let mut i = 0
+    while i < 62 {
+        if os_bit_test(a, i) == 1 and os_bit_test(b, i) == 1 { out = os_bit_set(out, i) }
+        i += 1
+    }
+    return out
+}
+
+fn os_bits_diff(a: int, b: int) -> int {
+    let mut out = 0
+    let mut i = 0
+    while i < 62 {
+        if os_bit_test(a, i) == 1 and os_bit_test(b, i) == 0 { out = os_bit_set(out, i) }
+        i += 1
+    }
+    return out
+}
+
+fn os_log2_floor(x: int) -> int {
+    if x <= 1 { return 0 }
+    let mut n = x
+    let mut c = 0
+    while n > 1 {
+        n = n / 2
+        c += 1
+    }
+    return c
+}
+
+// --- Integer Math, Fixed-Point & Number Theory (20) ---
+fn os_sign_extend8(x: int) -> int {
+    let v = ((x % 256) + 256) % 256
+    if v >= 128 { return v - 256 }
+    return v
+}
+
+fn os_sign_extend16(x: int) -> int {
+    let v = ((x % 65536) + 65536) % 65536
+    if v >= 32768 { return v - 65536 }
+    return v
+}
+
+fn os_saturate_add(a: int, b: int, max_v: int) -> int {
+    if a > max_v - b { return max_v }
+    return a + b
+}
+
+fn os_saturate_sub(a: int, b: int, min_v: int) -> int {
+    if a < min_v + b { return min_v }
+    return a - b
+}
+
+fn os_lerp_int(a: int, b: int, t: int, denom: int) -> int {
+    if denom == 0 { return a }
+    return a + ((b - a) * t) / denom
+}
+
+fn os_in_range(x: int, lo: int, hi: int) -> int {
+    if x >= lo and x < hi { return 1 }
+    return 0
+}
+
+fn os_in_range_incl(x: int, lo: int, hi: int) -> int {
+    if x >= lo and x <= hi { return 1 }
+    return 0
+}
+
+fn os_dist_int(a: int, b: int) -> int {
+    return os_abs(a - b)
+}
+
+fn os_sq(x: int) -> int {
+    return x * x
+}
+
+fn os_cube(x: int) -> int {
+    return x * x * x
+}
+
+fn os_fact_iter(n: int) -> int {
+    let mut r = 1
+    let mut i = 2
+    while i <= n {
+        r = r * i
+        i += 1
+    }
+    return r
+}
+
+fn os_fib_iter(n: int) -> int {
+    if n <= 1 { return n }
+    let mut a = 0
+    let mut b = 1
+    let mut i = 2
+    while i <= n {
+        let c = a + b
+        a = b
+        b = c
+        i += 1
+    }
+    return b
+}
+
+fn os_is_prime(n: int) -> int {
+    if n < 2 { return 0 }
+    if n == 2 { return 1 }
+    if n % 2 == 0 { return 0 }
+    let mut d = 3
+    while d * d <= n {
+        if n % d == 0 { return 0 }
+        d += 2
+    }
+    return 1
+}
+
+fn os_next_prime(n: int) -> int {
+    let mut x = n
+    if x < 2 { return 2 }
+    while os_is_prime(x) == 0 { x += 1 }
+    return x
+}
+
+fn os_digits10(x: int) -> int {
+    if x == 0 { return 1 }
+    let mut n = os_abs(x)
+    let mut c = 0
+    while n > 0 {
+        n = n / 10
+        c += 1
+    }
+    return c
+}
+
+fn os_rev_int(x: int) -> int {
+    let mut neg = 0
+    let mut n = x
+    if n < 0 { neg = 1; n = 0 - n }
+    let mut r = 0
+    while n > 0 {
+        r = r * 10 + (n % 10)
+        n = n / 10
+    }
+    if neg == 1 { return 0 - r }
+    return r
+}
+
+fn os_sum_1_to_n(n: int) -> int {
+    if n <= 0 { return 0 }
+    return (n * (n + 1)) / 2
+}
+
+fn os_tri_num(n: int) -> int {
+    return os_sum_1_to_n(n)
+}
+
+fn os_mod_pos(x: int, m: int) -> int {
+    if m <= 0 { return 0 }
+    let r = x % m
+    if r < 0 { return r + m }
+    return r
+}
+
+fn os_mod_pow(base: int, exp: int, m: int) -> int {
+    if m <= 1 { return 0 }
+    let mut res = 1
+    let mut b = os_mod_pos(base, m)
+    let mut e = exp
+    while e > 0 {
+        if e % 2 == 1 { res = (res * b) % m }
+        b = (b * b) % m
+        e = e / 2
+    }
+    return res
+}
+
+// --- 2D Grid / Geometry & Coordinate Math (10) ---
+fn os_idx2d(row: int, col: int, width: int) -> int {
+    return row * width + col
+}
+
+fn os_row_of(idx: int, width: int) -> int {
+    if width <= 0 { return 0 }
+    return idx / width
+}
+
+fn os_col_of(idx: int, width: int) -> int {
+    if width <= 0 { return 0 }
+    return idx % width
+}
+
+fn os_manhattan(x1: int, y1: int, x2: int, y2: int) -> int {
+    return os_abs(x1 - x2) + os_abs(y1 - y2)
+}
+
+fn os_chebyshev(x1: int, y1: int, x2: int, y2: int) -> int {
+    return os_max(os_abs(x1 - x2), os_abs(y1 - y2))
+}
+
+fn os_dist_sq2d(x1: int, y1: int, x2: int, y2: int) -> int {
+    let dx = x1 - x2
+    let dy = y1 - y2
+    return dx * dx + dy * dy
+}
+
+fn os_rect_area(w: int, h: int) -> int {
+    if w <= 0 or h <= 0 { return 0 }
+    return w * h
+}
+
+fn os_rect_perim(w: int, h: int) -> int {
+    if w <= 0 or h <= 0 { return 0 }
+    return 2 * (w + h)
+}
+
+fn os_rect_contains(rx: int, ry: int, rw: int, rh: int, px: int, py: int) -> int {
+    if px >= rx and px < rx + rw and py >= ry and py < ry + rh { return 1 }
+    return 0
+}
+
+fn os_rect_overlaps(ax: int, ay: int, aw: int, ah: int, bx: int, by: int, bw: int, bh: int) -> int {
+    if ax + aw <= bx or bx + bw <= ax { return 0 }
+    if ay + ah <= by or by + bh <= ay { return 0 }
+    return 1
+}
+
+// --- Character & Parsing Helpers (10) ---
+fn os_is_print(ch: int) -> int {
+    if ch >= 32 and ch <= 126 { return 1 }
+    return 0
+}
+
+fn os_is_cntrl(ch: int) -> int {
+    if ch >= 0 and ch < 32 { return 1 }
+    if ch == 127 { return 1 }
+    return 0
+}
+
+fn os_is_punct(ch: int) -> int {
+    if os_is_print(ch) == 1 and os_is_alnum(ch) == 0 and ch != 32 { return 1 }
+    return 0
+}
+
+fn os_is_blank(ch: int) -> int {
+    if ch == 32 or ch == 9 { return 1 }
+    return 0
+}
+
+fn os_is_ident_start(ch: int) -> int {
+    if os_is_alpha(ch) == 1 or ch == 95 { return 1 }
+    return 0
+}
+
+fn os_is_ident_cont(ch: int) -> int {
+    if os_is_alnum(ch) == 1 or ch == 95 { return 1 }
+    return 0
+}
+
+fn os_hex_val(ch: int) -> int {
+    if ch >= 48 and ch <= 57 { return ch - 48 }
+    if ch >= 65 and ch <= 70 { return ch - 55 }
+    if ch >= 97 and ch <= 102 { return ch - 87 }
+    return 0 - 1
+}
+
+fn os_hex_char(v: int) -> int {
+    let d = ((v % 16) + 16) % 16
+    if d < 10 { return 48 + d }
+    return 87 + d
+}
+
+fn os_dec_val(ch: int) -> int {
+    if ch >= 48 and ch <= 57 { return ch - 48 }
+    return 0 - 1
+}
+
+fn os_dec_char(v: int) -> int {
+    let d = ((v % 10) + 10) % 10
+    return 48 + d
+}
+
+// --- Freestanding Memory & Buffer Helpers (10) ---
+fn os_mem_cmp(a: int, b: int, n: int) -> int {
+    let mut i = 0
+    while i < n {
+        let ca = mem_read8(a + i)
+        let cb = mem_read8(b + i)
+        if ca != cb { return ca - cb }
+        i += 1
+    }
+    return 0
+}
+
+fn os_mem_rfind(hay: int, n: int, byte_val: int) -> int {
+    let mut i = n - 1
+    while i >= 0 {
+        if mem_read8(hay + i) == byte_val { return i }
+        i -= 1
+    }
+    return 0 - 1
+}
+
+fn os_mem_count(hay: int, n: int, byte_val: int) -> int {
+    let mut i = 0
+    let mut c = 0
+    while i < n {
+        if mem_read8(hay + i) == byte_val { c += 1 }
+        i += 1
+    }
+    return c
+}
+
+fn os_mem_fill64(dst: int, val: int, count: int) -> int {
+    let mut i = 0
+    while i < count {
+        let _ = mem_write64(dst + i * 8, val)
+        i += 1
+    }
+    return dst
+}
+
+fn os_mem_zero64(dst: int, count: int) -> int {
+    return os_mem_fill64(dst, 0, count)
+}
+
+fn os_mem_copy64(dst: int, src: int, count: int) -> int {
+    let mut i = 0
+    while i < count {
+        let v = mem_read64(src + i * 8)
+        let _ = mem_write64(dst + i * 8, v)
+        i += 1
+    }
+    return dst
+}
+
+fn os_mem_eq64(a: int, b: int, count: int) -> int {
+    let mut i = 0
+    while i < count {
+        if mem_read64(a + i * 8) != mem_read64(b + i * 8) { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_mem_is_zero(ptr: int, n: int) -> int {
+    let mut i = 0
+    while i < n {
+        if mem_read8(ptr + i) != 0 { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_mem_reverse(ptr: int, n: int) -> int {
+    let mut l = 0
+    let mut r = n - 1
+    while l < r {
+        let tl = mem_read8(ptr + l)
+        let tr = mem_read8(ptr + r)
+        let _ = mem_write8(ptr + l, tr)
+        let _ = mem_write8(ptr + r, tl)
+        l += 1
+        r -= 1
+    }
+    return ptr
+}
+
+fn os_mem_sum8(ptr: int, n: int) -> int {
+    let mut i = 0
+    let mut s = 0
+    while i < n {
+        s += mem_read8(ptr + i)
+        i += 1
+    }
+    return s
+}
+
+// --- Freestanding String Helpers (10) ---
+fn os_str_is_empty(ptr: int) -> int {
+    if mem_read8(ptr) == 0 { return 1 }
+    return 0
+}
+
+fn os_str_count(ptr: int, ch: int) -> int {
+    let mut i = 0
+    let mut c = 0
+    while mem_read8(ptr + i) != 0 {
+        if mem_read8(ptr + i) == ch { c += 1 }
+        i += 1
+    }
+    return c
+}
+
+fn os_str_find_sub(hay: int, needle: int) -> int {
+    let hl = os_str_len(hay)
+    let nl = os_str_len(needle)
+    if nl == 0 { return 0 }
+    if nl > hl { return 0 - 1 }
+    let mut i = 0
+    while i <= hl - nl {
+        if os_mem_eq(hay + i, needle, nl) == 1 { return i }
+        i += 1
+    }
+    return 0 - 1
+}
+
+fn os_str_trim_left_ptr(ptr: int) -> int {
+    let mut i = 0
+    while os_is_space(mem_read8(ptr + i)) == 1 { i += 1 }
+    return ptr + i
+}
+
+fn os_str_trim_right_len(ptr: int) -> int {
+    let mut n = os_str_len(ptr)
+    while n > 0 and os_is_space(mem_read8(ptr + n - 1)) == 1 { n -= 1 }
+    return n
+}
+
+fn os_str_is_digits(ptr: int) -> int {
+    let n = os_str_len(ptr)
+    if n == 0 { return 0 }
+    let mut i = 0
+    while i < n {
+        if os_is_digit(mem_read8(ptr + i)) == 0 { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_str_is_alpha(ptr: int) -> int {
+    let n = os_str_len(ptr)
+    if n == 0 { return 0 }
+    let mut i = 0
+    while i < n {
+        if os_is_alpha(mem_read8(ptr + i)) == 0 { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_str_is_lower(ptr: int) -> int {
+    let n = os_str_len(ptr)
+    if n == 0 { return 0 }
+    let mut i = 0
+    while i < n {
+        if os_is_lower(mem_read8(ptr + i)) == 0 { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_str_is_upper(ptr: int) -> int {
+    let n = os_str_len(ptr)
+    if n == 0 { return 0 }
+    let mut i = 0
+    while i < n {
+        if os_is_upper(mem_read8(ptr + i)) == 0 { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_str_eq_nocase(a: int, b: int) -> int {
+    let mut i = 0
+    while mem_read8(a + i) != 0 and mem_read8(b + i) != 0 {
+        let ca = os_to_lower(mem_read8(a + i))
+        let cb = os_to_lower(mem_read8(b + i))
+        if ca != cb { return 0 }
+        i += 1
+    }
+    if mem_read8(a + i) == mem_read8(b + i) { return 1 }
+    return 0
+}
+
+// --- Vector Statistics, Search & Transform (14) ---
+fn os_vec_first(v: int) -> int {
+    if os_vec_len(v) == 0 { return 0 }
+    return os_vec_get(v, 0)
+}
+
+fn os_vec_last(v: int) -> int {
+    let n = os_vec_len(v)
+    if n == 0 { return 0 }
+    return os_vec_get(v, n - 1)
+}
+
+fn os_vec_last_index_of(v: int, target: int) -> int {
+    let mut i = os_vec_len(v) - 1
+    while i >= 0 {
+        if os_vec_get(v, i) == target { return i }
+        i -= 1
+    }
+    return 0 - 1
+}
+
+fn os_vec_avg(v: int) -> int {
+    let n = os_vec_len(v)
+    if n == 0 { return 0 }
+    return os_vec_sum(v) / n
+}
+
+fn os_vec_range(v: int) -> int {
+    if os_vec_len(v) == 0 { return 0 }
+    return os_vec_max(v) - os_vec_min(v)
+}
+
+fn os_vec_clamp_all(v: int, lo: int, hi: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 0
+    while i < n {
+        let c = os_clamp(os_vec_get(v, i), lo, hi)
+        let _ = os_vec_set(v, i, c)
+        i += 1
+    }
+    return v
+}
+
+fn os_vec_scale(v: int, factor: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 0
+    while i < n {
+        let nv = os_vec_get(v, i) * factor
+        let _ = os_vec_set(v, i, nv)
+        i += 1
+    }
+    return v
+}
+
+fn os_vec_add_scalar(v: int, delta: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 0
+    while i < n {
+        let nv = os_vec_get(v, i) + delta
+        let _ = os_vec_set(v, i, nv)
+        i += 1
+    }
+    return v
+}
+
+fn os_vec_negate(v: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 0
+    while i < n {
+        let nv = 0 - os_vec_get(v, i)
+        let _ = os_vec_set(v, i, nv)
+        i += 1
+    }
+    return v
+}
+
+fn os_vec_dot(a: int, b: int) -> int {
+    let n = os_min(os_vec_len(a), os_vec_len(b))
+    let mut s = 0
+    let mut i = 0
+    while i < n {
+        s += os_vec_get(a, i) * os_vec_get(b, i)
+        i += 1
+    }
+    return s
+}
+
+fn os_vec_is_unique_sorted(v: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 1
+    while i < n {
+        if os_vec_get(v, i) <= os_vec_get(v, i - 1) { return 0 }
+        i += 1
+    }
+    return 1
+}
+
+fn os_vec_count_gt(v: int, thresh: int) -> int {
+    let n = os_vec_len(v)
+    let mut c = 0
+    let mut i = 0
+    while i < n {
+        if os_vec_get(v, i) > thresh { c += 1 }
+        i += 1
+    }
+    return c
+}
+
+fn os_vec_count_lt(v: int, thresh: int) -> int {
+    let n = os_vec_len(v)
+    let mut c = 0
+    let mut i = 0
+    while i < n {
+        if os_vec_get(v, i) < thresh { c += 1 }
+        i += 1
+    }
+    return c
+}
+
+fn os_vec_count_eq(v: int, val: int) -> int {
+    return os_vec_count(v, val)
+}
+
+// --- Arena, Ring & Map Helpers (8) ---
+fn os_arena_cap(a: int) -> int {
+    return mem_read64(a + 8)
+}
+
+fn os_arena_avail(a: int) -> int {
+    return mem_read64(a + 8) - mem_read64(a + 16)
+}
+
+fn os_arena_align(a: int, align: int) -> int {
+    let off = mem_read64(a + 16)
+    let aligned = os_align_up(off, align)
+    let _ = mem_write64(a + 16, aligned)
+    return aligned
+}
+
+fn os_arena_alloc_zero(a: int, nbytes: int) -> int {
+    let p = os_arena_alloc(a, nbytes)
+    let _ = os_mem_zero(p, nbytes)
+    return p
+}
+
+fn os_ring_cap(r: int) -> int {
+    return mem_read64(r + 8)
+}
+
+fn os_ring_is_empty(r: int) -> int {
+    if os_ring_len(r) == 0 { return 1 }
+    return 0
+}
+
+fn os_ring_is_full(r: int) -> int {
+    if os_ring_len(r) >= mem_read64(r + 8) { return 1 }
+    return 0
+}
+
+fn os_map_has(m: int, key: int) -> int {
+    let sentinel = 0 - 987654321
+    if os_map_get(m, key, sentinel) != sentinel { return 1 }
+    return 0
+}
+
+// --- Option & Result Combinators (6) ---
+fn os_opt_unwrap(opt: int) -> int {
+    return mem_read64(opt + 8)
+}
+
+fn os_opt_eq(a: int, b: int) -> int {
+    if mem_read64(a) != mem_read64(b) { return 0 }
+    if mem_read64(a) == 0 { return 1 }
+    if mem_read64(a + 8) == mem_read64(b + 8) { return 1 }
+    return 0
+}
+
+fn os_opt_set_none(opt: int) -> int {
+    let _ = mem_write64(opt, 0)
+    let _ = mem_write64(opt + 8, 0)
+    return opt
+}
+
+fn os_res_unwrap_err(res: int) -> int {
+    return mem_read64(res + 8)
+}
+
+fn os_res_eq(a: int, b: int) -> int {
+    if mem_read64(a) != mem_read64(b) { return 0 }
+    if mem_read64(a + 8) == mem_read64(b + 8) { return 1 }
+    return 0
+}
+
+fn os_res_is_val(res: int, expected: int) -> int {
+    if mem_read64(res) == 1 and mem_read64(res + 8) == expected { return 1 }
+    return 0
+}
+
+// --- Security & Integrity Primitives ---
+fn os_ct_eq(a: int, b: int, n: int) -> int {
+    let mut diff = 0
+    let mut i = 0
+    while i < n {
+        let ca = mem_read8(a + i)
+        let cb = mem_read8(b + i)
+        if ca != cb { diff += 1 }
+        i += 1
+    }
+    if diff == 0 { return 1 }
+    return 0
+}
+
+fn os_mem_wipe(dst: int, n: int) -> int {
+    let mut i = 0
+    while i < n {
+        let _ = mem_write8(dst + i, 0)
+        i += 1
+    }
+    return os_mem_is_zero(dst, n)
+}
+
+fn os_hash_fnv1a64(ptr: int, n: int) -> int {
+    let mut h = 2166136261
+    let mut i = 0
+    while i < n {
+        let b = mem_read8(ptr + i)
+        h = (h * 16777619 + b * 131 + i + 1) % 4294967296
+        if h < 0 { h = h + 4294967296 }
+        i += 1
+    }
+    return h
+}

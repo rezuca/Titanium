@@ -250,6 +250,24 @@ fn audit_file(path: str, enforce: bool, use_manifest: bool, manifest_path: str, 
     if used_io > 0 { summary = summary + "io(" + int_to_str(used_io) + ") " }
     if len(summary) == 0 { summary = "pure (zero ambient effects)" }
 
+    if fs_exists(path) {
+        let raw_src = fs_read(path)
+        if str_has(raw_src, "curl ") and str_has(raw_src, "| sh") {
+            print("warning[SecurityRisk]: piped curl-to-shell detected in " + path)
+        }
+        if str_has(raw_src, "wget ") and str_has(raw_src, "| sh") {
+            print("warning[SecurityRisk]: piped wget-to-shell detected in " + path)
+        }
+        if str_has(raw_src, "rm -rf /") {
+            print("warning[SecurityRisk]: destructive root rm command detected in " + path)
+        }
+        if str_has(raw_src, "shell(") and str_has(raw_src, "+") and (str_has(raw_src, "args_get(") or str_has(raw_src, "input_line(")) {
+            print("warning[SecurityRisk]: potential dynamic command injection (shell + user input) in " + path)
+        }
+        if str_has(raw_src, "fs_write(") and (str_has(raw_src, "/etc/") or str_has(raw_src, ".ssh/")) {
+            print("warning[SecurityRisk]: sensitive system/SSH path write detected in " + path)
+        }
+    }
     print("Capability audit (" + path + ", " + scope_label + "): " + summary)
     if enforce {
         if violations > 0 {
@@ -278,7 +296,7 @@ fn audit_file(path: str, enforce: bool, use_manifest: bool, manifest_path: str, 
 
 fn run_audit() -> int {
     if args_len() < 2 {
-        print("Usage: ti-cap <file.ti> [--allow fs,net,shell,env,mem,io] [--manifest titanium.toml]")
+        print("Usage: ti-cap <file.ti> [--strict] [--allow fs,net,shell,env,mem,io] [--manifest titanium.toml]")
         return 1
     }
     let path = args_get(1)
@@ -292,6 +310,10 @@ fn run_audit() -> int {
         if a == "--allow" and ai + 1 < args_len() {
             ai += 1
             explicit_allow = args_get(ai)
+            enforce = true
+        } else if a == "--strict" {
+            explicit_allow = ""
+            use_manifest = false
             enforce = true
         } else if a == "--manifest" and ai + 1 < args_len() {
             ai += 1

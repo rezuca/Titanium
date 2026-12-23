@@ -378,4 +378,77 @@ TISRC
 "$T/ti_std_os_50_elf" | tr '\n' ' ' | grep -q -- "-1 4 16 1 16 1024 6 12 9 3 1 65 97 -42 1 3 1 3 6"
 echo "  PASS (std_os 47 new helpers, ti-doc impl, ti-lsp const, ti-pkg tree)"
 
+# Smoke test for 100 new std_os.ti helpers (bits, math, 2D, char, mem, str, vec, arena, opt/res)
+cat std_os.ti > "$T/ti_std_os_100.ti"
+cat >> "$T/ti_std_os_100.ti" << 'TISRC'
+print(os_ctz(40))
+print(os_parity(13))
+print(os_log2_floor(19))
+print(os_fact_iter(6))
+print(os_fib_iter(10))
+print(os_is_prime(29))
+print(os_digits10(12345))
+print(os_rev_int(1234))
+print(os_mod_pow(2, 10, 1000))
+print(os_manhattan(1, 2, 4, 6))
+print(os_rect_area(3, 5))
+print(os_hex_val(102))
+print(os_is_ident_start(95))
+let v1 = os_vec_new(4)
+let _ = os_vec_push(v1, 2)
+let _ = os_vec_push(v1, 4)
+let v2 = os_vec_new(4)
+let _ = os_vec_push(v2, 3)
+let _ = os_vec_push(v2, 5)
+print(os_vec_dot(v1, v2))
+print(os_vec_avg(v1))
+let a = os_arena_new(4096)
+let o1 = os_opt_some(a, 77)
+let o2 = os_opt_some(a, 77)
+print(os_opt_eq(o1, o2))
+let r1 = os_res_ok(a, 42)
+print(os_res_is_val(r1, 42))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_100.ti" -o "$T/ti_std_os_100_elf"
+set +e
+s100_out="$("$T/ti_std_os_100_elf")"
+s100_rc=$?
+set -e
+if [ "$s100_rc" -ne 0 ]; then
+    echo "FAIL: ti_std_os_100_elf exited $s100_rc (stdout: '$s100_out')"
+    exit 1
+fi
+printf '%s\n' "$s100_out" | tr '\n' ' ' | grep -q "3 1 4 720 55 1 5 4321 24 7 15 15 1 26 3 1 1"
+echo "  PASS (100 new std_os.ti helpers)"
+
+# Security & optimizer smoke checks (ti-cap --strict, os_ct_eq, os_mem_wipe)
+printf 'let x = 2 + 3\nprint(x)\n' > "$T/ti_pure_ok.ti"
+./bin/ti-cap "$T/ti_pure_ok.ti" --strict > /dev/null
+printf 'shell("echo hi")\n' > "$T/ti_impure_bad.ti"
+if ./bin/ti-cap "$T/ti_impure_bad.ti" --strict > /dev/null 2>&1; then echo "FAIL: --strict allowed shell()"; exit 1; fi
+cat std_os.ti > "$T/ti_std_os_sec.ti"
+cat >> "$T/ti_std_os_sec.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let p1 = os_arena_alloc(a, 8)
+let p2 = os_arena_alloc(a, 8)
+let p3 = os_arena_alloc(a, 8)
+let _ = mem_write8(p1, 42)
+let _ = mem_write8(p2, 42)
+let _ = mem_write8(p3, 99)
+print(os_ct_eq(p1, p2, 4))
+print(os_ct_eq(p1, p3, 4))
+print(os_mem_wipe(p1, 8))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_sec.ti" -o "$T/ti_std_os_sec_elf"
+set +e
+sec_out="$("$T/ti_std_os_sec_elf")"
+sec_rc=$?
+set -e
+if [ "$sec_rc" -ne 0 ]; then
+    echo "FAIL: ti_std_os_sec_elf exited $sec_rc (stdout: '$sec_out')"
+    exit 1
+fi
+printf '%s\n' "$sec_out" | tr '\n' ' ' | grep -q "1 0 1"
+echo "  PASS (ti-cap --strict, os_ct_eq, os_mem_wipe)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -59,6 +59,7 @@ fn show_help() {
     print("  ti-pkg run           Run package entry via ti-cli")
     print("  ti-pkg build [-o X]  Build package entry via ti-cli")
     print("  ti-pkg test          Run package tests via ti-cli")
+    print("  ti-pkg audit         Run ti-cap security audit on entry file")
     print("  ti-pkg clean         Remove temporary .tib and .tiline files")
     print("  ti-pkg help          Show this help")
 }
@@ -189,6 +190,20 @@ if args_len() < 2 {
         if fs_exists("./bin/ti-cli") { cli = "./bin/ti-cli" }
         let rc = shell("'" + cli + "' test")
         if rc != 0 { exit(rc) }
+    } else if cmd == "audit" {
+        if not fs_exists("titanium.toml") {
+            print("error: titanium.toml not found")
+            exit(1)
+        } else {
+            let entry = extract_toml_val(fs_read("titanium.toml"), "entry")
+            if not fs_exists(entry) { print("error: entry file not found: " + entry) exit(1) }
+            else {
+                let mut cap_bin = "ti-cap"
+                if fs_exists("./bin/ti-cap") { cap_bin = "./bin/ti-cap" }
+                let rc = shell("'" + cap_bin + "' '" + entry + "' --manifest titanium.toml")
+                if rc != 0 { exit(rc) }
+            }
+        }
     } else if cmd == "clean" {
         shell("rm -f *.tib *.tiline")
         print("Cleaned temporary .tib and .tiline files")

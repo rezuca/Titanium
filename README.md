@@ -15,7 +15,7 @@ A standalone, self-hosted systems programming language, optimizing 3AC IR byteco
   - Local basic-block CSE with `LOAD` forwarding (`opt_cse`)
   - Direct self-tail-call optimization (`opt_tco`) using non-aliasing param snapshots
   - Pure leaf-function inlining (`opt_inline_leaf`)
-  - Loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), and self-comparison identity folding
+  - Loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), peephole jump elimination & jump-to-jump threading (`opt_peephole_jumps`), and self-comparison identity folding
 - **Unified `.tib` IR Backends (`ti_ir_x64.ti`, `ti_ir_arm64.ti`, `ti_ir_riscv64.ti`, `ti_ir_wasm.ti`, `ti_ir_macho.ti`, `ti_ir_pe.ti`)**:
   - **W^X split ELF64 `PT_LOAD` segments** (`R E` code, `R` non-exec `.rodata`, `PT_GNU_STACK` `RW`).
   - **5-register Poletto–Sarkar linear-scan register allocation** with loop-aware live interval extension (`rbx`/`r12`–`r15`, `x19`–`x23`, `s1`–`s5`).
@@ -25,9 +25,9 @@ A standalone, self-hosted systems programming language, optimizing 3AC IR byteco
   - **Zero-linker PE32+ (Windows x86-64)**: 2-pass native x86-64 `.text` + `.idata` emitter importing `kernel32.dll` (`ExitProcess`, `GetStdHandle`, `WriteFile`) with live stdout strings, signed `print_int`, `FUNC`/`CALL`/`RET`, and `AND`/`ORR`/`NOT` (verified on Windows CI running recursive `fact(5)` -> `120 42`, exit code `42`).
 - **Direct ELF64 emitters (`ti_elf.ti`, `ti_arm64_elf.ti`)**: Zero-`gcc`, zero-`ld`, zero-`libc` emitters for x86-64 and ARM64 (`EM_AARCH64=183`).
 - **Bit-for-bit reproducible builds**: Identical source files produce identical SHA-256 outputs across x86-64, ARM64, RISC-V 64, and `.wasm`.
-- **Freestanding OS library (`std_os.ti`)**: Zero-libc `os_vec`, `os_map`, `os_ring`, `os_slab`, `os_bitset`, `os_bsearch`, `os_arena` (8-byte aligned bump arena), `os_vec_sort`, `os_mem_eq`, tagged 2-word `os_opt_*` / `os_res_*`, and NUL-terminated `os_str_len` / `os_str_eq`, plus raw `mmap_alloc`, `munmap`, `mem_read64`/`mem_write64`, and `mem_read8`/`mem_write8`.
+- **Freestanding OS library (`std_os.ti`)**: Zero-libc `os_vec`, `os_map`, `os_ring`, `os_slab`, `os_bitset`, `os_bsearch`, `os_arena` (8-byte aligned bump arena), `os_vec_sort`, `os_mem_eq`, 219 freestanding helpers including `os_opt_*` / `os_res_*`, `os_str_*`, `os_mem_*`, `os_vec_*`, math/bit/2D geometry/ASCII helpers, constant-time `os_ct_eq`, `os_mem_wipe`, and `os_hash_fnv1a64`, plus raw `mmap_alloc`, `munmap`, `mem_read64`/`mem_write64`, and `mem_read8`/`mem_write8`.
 - **Developer & security tooling**:
-  - **`ti-cap` (`ti_cap.ti`)**: Per-module capability budgets (`fs`, `net`, `shell`, `env`, `mem`, `io`) enforced via `--allow` or `[capabilities.<module>]` in `titanium.toml`.
+  - **`ti-cap` (`ti_cap.ti`)**: Per-module capability budgets (`fs`, `net`, `shell`, `env`, `mem`, `io`) enforced via `--strict` (zero-capability sandbox), `--allow`, or `[capabilities.<module>]` in `titanium.toml`, with `warning[SecurityRisk]` checks for dangerous `shell`/`fs_write` patterns.
   - **`ti-nll` (`ti_nll.ti`)**: Non-lexical lifetime analyzer and `--emit <out.ti>` auto-drop lowerer (wired into `ti-cli ir-build --auto-drop`).
   - **`ti-doc` (`ti_doc.ti`)**: Pure-Titanium Markdown API reference generator (`ti-cli doc`) with `trait` sections and summary count.
   - **`ti-lsp` (`ti_lsp.ti`)**: JSON-RPC Language Server with diagnostics (errors, warnings, and `ti-cap` checks), `trait` symbols/completion, `hover`, `definition`, `completion`, and `formatting`.

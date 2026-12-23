@@ -887,13 +887,13 @@ while ti < tn {
 }
 
 let lbl_pos = new_buf(4096)
-let fn_names = new_sbuf(512)
-let fn_pos = new_buf(512)
+let fn_names = new_sbuf(1024)
+let fn_pos = new_buf(1024)
 let fn_cnt = new_cnt()
 
 // Pass 1: measure layout
 let base_vaddr = 65536 // 0x10000
-let c1 = new_buf(65536)
+let c1 = new_buf(131072)
 let cc1 = new_cnt()
 let ro1 = new_buf(8192)
 let roc1 = new_cnt()
@@ -909,7 +909,7 @@ let ro_base_vaddr = base_vaddr + ro_file_off
 let ro_code_off = ro_file_off - hdr_size
 
 // Pass 2: emit final machine code with page-aligned PC-relative rodata offset
-let c2 = new_buf(65536)
+let c2 = new_buf(131072)
 let cc2 = new_cnt()
 let ro2 = new_buf(8192)
 let roc2 = new_cnt()

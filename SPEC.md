@@ -40,11 +40,11 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
   - `env`: `env_get`
   - `mem`: `mmap_alloc`, `munmap`, `mem_read64`, `mem_write64`, `mem_read8`, `mem_write8`
   - `io`: `os_read`, `os_write`
-- `ti-cap` rejects unpermitted calls with `error[CapabilityError]` when enforcing `--allow` or `[capabilities]` / `[capabilities.<module>]`.
+- `ti-cap` rejects unpermitted calls with `error[CapabilityError]` when enforcing `--strict` (zero ambient effects), `--allow`, or `[capabilities]` / `[capabilities.<module>]`, and warns (`warning[SecurityRisk]`) on dangerous `shell` or sensitive-path `fs_write` patterns.
 
 ## 6. Intermediate Representation (`.tib`) & Backends
 - **Pipeline**: Lex -> SoA Typed AST -> Type Inference / Ownership / Borrow / Generic Unification / Exhaustiveness Check -> Constant Folding -> 3AC IR -> Optimizer -> Target Backend.
-- **Optimizer passes (`ti_ir.ti`)**: Constant folding, algebraic identities, unreachable/dead-code elimination (`opt_dce`), local basic-block CSE with `LOAD` forwarding (`opt_cse`), direct self-tail-call optimization (`opt_tco`), pure leaf inlining (`opt_inline_leaf`), loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), and self-comparison identity folding.
+- **Optimizer passes (`ti_ir.ti`)**: Constant folding, algebraic identities, unreachable/dead-code elimination (`opt_dce`), local basic-block CSE with `LOAD` forwarding (`opt_cse`), direct self-tail-call optimization (`opt_tco`), pure leaf inlining (`opt_inline_leaf`), loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), peephole jump elimination & jump-to-jump threading (`opt_peephole_jumps`), and self-comparison identity folding.
 - **Source-line sidecar (`.tiline`)**: Emitted alongside `.tib` (`SRC|<path>` + non-comment statement `L|<line>` rows) so DWARF v4 `.debug_line` maps directly to real `.ti` lines without altering the 5-field `.tib` format.
 - **Targets**:
   1. **IR VM (`.tib`)**: Portable register-windowed bytecode (64 registers/frame, recursive & tail-call optimized).

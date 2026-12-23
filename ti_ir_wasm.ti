@@ -255,7 +255,7 @@ fn emit_wasm_func_body(
     let mut arg_cnt = 0
 
     // Pre-scan labels in [start_i, end_i) -> assign block id 1..blk_cnt
-    let lbl_to_blk = new_buf(1024)
+    let lbl_to_blk = new_buf(4096)
     let mut lk = 0
     while lk < 1024 { vec_set(lbl_to_blk, lk, -1) lk += 1 }
     let blk_starts = new_buf(256)
@@ -628,7 +628,7 @@ while scan < ir_cnt {
 }
 
 // Build Code section + collect rodata strings
-let rodata = new_buf(8192)
+let rodata = new_buf(32768)
 let roc = new_cnt()
 let code_sec = new_buf(65536)
 let csc = new_cnt()
@@ -720,7 +720,7 @@ emit_section(wasm, wc, 7, exp_sec, esc)
 emit_section(wasm, wc, 10, code_sec, csc)
 
 if buf_len(roc) > 0 {
-    let data_sec = new_buf(16384)
+    let data_sec = new_buf(65536)
     let dsc = new_cnt()
     emit_uleb(data_sec, dsc, 1) // 1 active segment
     emit_u8(data_sec, dsc, 0)   // mem index 0

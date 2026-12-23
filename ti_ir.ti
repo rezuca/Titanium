@@ -2643,6 +2643,73 @@ fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
     return hoisted
 }
 
+
+fn opt_peephole_jumps(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n <= 1 { return 0 }
+    // Pass A: thread JMP L1 / JZ r, L1 -> L2 when LABEL L1 is immediately followed by JMP L2
+    let mut lbl_fwd = vec_new()
+    let mut lk = 0
+    while lk < 4096 { vec_push(lbl_fwd, -1) lk += 1 }
+    let mut fi = 1
+    while fi < n {
+        if vec_get(ir_op, fi) == 19 and vec_get(ir_op, fi + 1) == 20 {
+            let l1 = vec_get(ir_a, fi)
+            let l2 = vec_get(ir_a, fi + 1)
+            if l1 >= 0 and l1 < 4096 and l1 != l2 {
+                vec_set(lbl_fwd, l1, l2)
+            }
+        }
+        fi += 1
+    }
+    let mut threaded = 0
+    let mut ti = 1
+    while ti <= n {
+        let top = vec_get(ir_op, ti)
+        if top == 20 or top == 21 {
+            let mut tgt = vec_get(ir_a, ti)
+            if top == 21 { tgt = vec_get(ir_b, ti) }
+            let mut cur = tgt
+            let mut steps = 0
+            while cur >= 0 and cur < 4096 and steps < 8 {
+                let nxt = vec_get(lbl_fwd, cur)
+                if nxt == -1 or nxt == cur { break }
+                cur = nxt
+                steps += 1
+            }
+            if cur != tgt {
+                if top == 20 { vec_set(ir_a, ti, cur) }
+                else { vec_set(ir_b, ti, cur) }
+                threaded += 1
+            }
+        }
+        ti += 1
+    }
+    // Pass B: drop fallthrough JMP L immediately followed by LABEL L
+    let mut wr = 0
+    let mut rd = 1
+    let mut rm = 0
+    while rd <= n {
+        let op = vec_get(ir_op, rd)
+        // Drop fallthrough JMP L immediately followed by LABEL L
+        if op == 20 and rd < n and vec_get(ir_op, rd + 1) == 19 and vec_get(ir_a, rd) == vec_get(ir_a, rd + 1) {
+            rm += 1
+        } else {
+            wr += 1
+            if wr != rd {
+                vec_set(ir_op, wr, op)
+                vec_set(ir_dst, wr, vec_get(ir_dst, rd))
+                vec_set(ir_a, wr, vec_get(ir_a, rd))
+                vec_set(ir_b, wr, vec_get(ir_b, rd))
+                svec_set(ir_s, wr, svec_get(ir_s, rd))
+            }
+        }
+        rd += 1
+    }
+    vec_set(ir_op, 0, wr)
+    return rm + threaded
+}
+
 fn opt_prune_labels(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
     let n = vec_get(ir_op, 0)
     if n <= 0 { return 0 }
@@ -3388,8 +3455,10 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
     let tco_rm = opt_tco(ir_op, ir_dst, ir_a, ir_b, ir_s)
     let inl = opt_inline_leaf(ir_op, ir_dst, ir_a, ir_b, ir_s)
     let hoi = opt_licm(ir_op, ir_dst, ir_a, ir_b, ir_s)
+    let peep_rm = opt_peephole_jumps(ir_op, ir_dst, ir_a, ir_b, ir_s)
+    let lbl_rm = opt_prune_labels(ir_op, ir_dst, ir_a, ir_b, ir_s)
     vec_set(opt_stats, 0, folds)
-    vec_set(opt_stats, 1, dead_removed + dce_rm)
+    vec_set(opt_stats, 1, dead_removed + dce_rm + peep_rm + lbl_rm)
     vec_set(opt_stats, 2, inl)
     vec_set(opt_stats, 3, hoi)
     vec_set(opt_stats, 4, tco_rm)
