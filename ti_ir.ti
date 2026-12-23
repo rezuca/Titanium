@@ -1581,7 +1581,7 @@ fn run_ir_vm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, prog_arg
     // Pre-scan labels & functions
     let mut lbl_pos = vec_new()
     let mut lk = 0
-    while lk < 1024 { vec_push(lbl_pos, 0) lk += 1 }
+    while lk < 4096 { vec_push(lbl_pos, 0) lk += 1 }
     let mut fn_n = svec_new()
     let mut fn_p = vec_new()
     let mut fn_cnt = 0
@@ -2525,7 +2525,7 @@ fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
 
     let mut lbl_pos = vec_new()
     let mut lk = 0
-    while lk < 1024 { vec_push(lbl_pos, 0) lk += 1 }
+    while lk < 4096 { vec_push(lbl_pos, 0) lk += 1 }
     let mut li = 1
     while li <= n {
         if vec_get(ir_op, li) == 19 {
@@ -2546,7 +2546,7 @@ fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
                 // Count defs per reg inside (lpos, ji)
                 let mut defs = vec_new()
                 let mut dk = 0
-                while dk < 256 { vec_push(defs, 0) dk += 1 }
+                while dk < 1024 { vec_push(defs, 0) dk += 1 }
                 let mut has_call_or_fn = false
                 let mut bi = lpos + 1
                 while bi < ji {
@@ -2648,7 +2648,7 @@ fn opt_prune_labels(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -
     if n <= 0 { return 0 }
     let mut used = vec_new()
     let mut uk = 0
-    while uk < 1024 { vec_push(used, 0) uk += 1 }
+    while uk < 4096 { vec_push(used, 0) uk += 1 }
     let mut i = 1
     while i <= n {
         let op = vec_get(ir_op, i)
@@ -3124,7 +3124,7 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
     let mut reg_ck = vec_new()
     let mut reg_cv = vec_new()
     let mut rk = 0
-    while rk < 1024 {
+    while rk < 4096 {
         vec_push(reg_ck, 0)
         vec_push(reg_cv, 0)
         rk += 1
@@ -3133,7 +3133,7 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
     let mut var_k = vec_new()
     let mut var_v = vec_new()
     let mut vk = 0
-    while vk < 512 {
+    while vk < 1024 {
         svec_push(var_n, "")
         vec_push(var_k, 0)
         vec_push(var_v, 0)
@@ -3318,7 +3318,7 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
     // Pass 3: Iterative dead pure register instruction elimination (per segment)
     let mut uses = vec_new()
     let mut uk = 0
-    while uk < 1024 { vec_push(uses, 0) uk += 1 }
+    while uk < 4096 { vec_push(uses, 0) uk += 1 }
 
     let mut pass = 0
     while pass < 3 {
@@ -3738,7 +3738,7 @@ if args_len() < 2 {
     let mut ir_b = vec_new()
     let mut ir_s = svec_new()
     let mut ik = 0
-    while ik < 4096 {
+    while ik < 8192 {
         vec_push(ir_op, 0)
         vec_push(ir_dst, 0)
         vec_push(ir_a, 0)
@@ -3756,7 +3756,7 @@ if args_len() < 2 {
     let mut ir_b = vec_new()
     let mut ir_s = svec_new()
     let mut ik = 0
-    while ik < 4096 {
+    while ik < 8192 {
         vec_push(ir_op, 0)
         vec_push(ir_dst, 0)
         vec_push(ir_a, 0)
@@ -3879,7 +3879,7 @@ if args_len() < 2 {
     let mut nline = vec_new()
     let mut ntext = svec_new()
     let mut pk = 0
-    while pk < 4096 {
+    while pk < 8192 {
         vec_push(nk, 0)
         vec_push(nval, 0)
         vec_push(nleft, -1)
@@ -4058,7 +4058,7 @@ if args_len() < 2 {
     let mut sym_n = svec_new()
     let mut sym_t = vec_new()
     let mut sy = 0
-    while sy < 4096 { svec_push(sym_n, "") vec_push(sym_t, 0) sy += 1 }
+    while sy < 8192 { svec_push(sym_n, "") vec_push(sym_t, 0) sy += 1 }
     let mut errs = vec_new()
     vec_push(errs, pv_errs + tr_errs)
     let mut stats = vec_new()
@@ -4155,7 +4155,7 @@ if args_len() < 2 {
         let mut ir_b = vec_new()
         let mut ir_s = svec_new()
         let mut ik = 0
-        while ik < 4096 {
+        while ik < 8192 {
             vec_push(ir_op, 0)
             vec_push(ir_dst, 0)
             vec_push(ir_a, 0)

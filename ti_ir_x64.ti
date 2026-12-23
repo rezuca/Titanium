@@ -922,16 +922,16 @@ while ti < tn {
     ir_cnt += 1
 }
 
-let lbl_pos = new_buf(1024)
+let lbl_pos = new_buf(4096)
 let fn_names = svec_new()
 let mut fki = 0
-while fki < 128 { svec_push(fn_names, "") fki += 1 }
-let fn_pos = new_buf(128)
+while fki < 512 { svec_push(fn_names, "") fki += 1 }
+let fn_pos = new_buf(512)
 let fn_cnt = new_cnt()
 
 // Pass 1: measure layout, collect labels, function offsets, and rodata
 let base_vaddr = 4194304 // 0x400000
-let c1 = new_buf(32768)
+let c1 = new_buf(65536)
 let cc1 = new_cnt()
 let ro1 = new_buf(8192)
 let roc1 = new_cnt()
@@ -946,7 +946,7 @@ let ro_file_off = ((hdr_size + code_sz + 4095) / 4096) * 4096
 let ro_base = base_vaddr + ro_file_off
 
 // Pass 2: emit final machine code with exact page-aligned addresses
-let c2 = new_buf(32768)
+let c2 = new_buf(65536)
 let cc2 = new_cnt()
 let ro2 = new_buf(8192)
 let roc2 = new_cnt()
@@ -1132,11 +1132,11 @@ let ro_sz = buf_len(roc2)
 let mut base_end = hdr_size + buf_len(cc2)
 if ro_sz > 0 { base_end = ro_file_off + ro_sz }
 
-let dbg_buf = new_buf(4096)
+let dbg_buf = new_buf(16384)
 let dbg_cnt = new_cnt()
-let sym_buf = new_buf(4096)
+let sym_buf = new_buf(16384)
 let sym_cnt = new_cnt()
-let st_buf = new_buf(4096)
+let st_buf = new_buf(16384)
 let st_cnt = new_cnt()
 let str_buf = new_buf(256)
 let str_cnt = new_cnt()
@@ -1159,7 +1159,7 @@ if emit_dwarf {
             if eol > 4 { dbg_src = substr(tld, 4, eol - 4) }
         }
     }
-    let tl_lines = new_buf(1024)
+    let tl_lines = new_buf(4096)
     let mut tl_cnt = 0
     if fs_exists(tiline_p) {
         let tld2 = fs_read(tiline_p)
