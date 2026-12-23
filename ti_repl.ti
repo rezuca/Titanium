@@ -37,7 +37,7 @@ fn run_repl() {
     let engine = find_engine()
     let tmp_dir = env_get("TMPDIR", "/tmp")
     let tmp_file = tmp_dir + "/ti_repl_session.ti"
-    let out_file = out_file
+    let out_file = tmp_dir + "/ti_repl_out.txt"
     let mut history = ""
     let mut running = true
     print("Titanium REPL  (:help for commands, :quit to exit)")
