@@ -172,10 +172,39 @@ fn slot_off(slot: int) -> int {
     return (slot - 256) * 8
 }
 
+fn rv_hw_reg(p: int) -> int {
+    if p == 0 { return 9 }   // s1
+    if p == 1 { return 18 }  // s2
+    if p == 2 { return 19 }  // s3
+    if p == 3 { return 20 }  // s4
+    return 21                // s5
+}
+
+fn rv_load_vreg(c: Vec, cc: Vec, rd: int, r: int, reg_map: Vec) {
+    let mut p = -1
+    if r >= 0 and r < 256 { p = vec_get(reg_map, r) }
+    if p >= 0 { emit_u32(c, cc, rv_i(0, rv_hw_reg(p), 0, rd, 19)) } // mv rd, s<p+1>
+    else { rv_load_slot(c, cc, rd, r) }
+}
+
+fn rv_store_vreg(c: Vec, cc: Vec, rs: int, r: int, reg_map: Vec) {
+    let mut p = -1
+    if r >= 0 and r < 256 { p = vec_get(reg_map, r) }
+    if p >= 0 { emit_u32(c, cc, rv_i(0, rs, 0, rv_hw_reg(p), 19)) } // mv s<p+1>, rs
+    else { rv_store_slot(c, cc, rs, r) }
+}
+
 fn rv_prologue(c: Vec, cc: Vec) {
     emit_u32(c, cc, rv_i(-16, 2, 0, 2, 19))     // addi sp, sp, -16
     emit_u32(c, cc, rv_s(8, 1, 2, 3))            // sd ra, 8(sp)
     emit_u32(c, cc, rv_s(0, 8, 2, 3))            // sd s0, 0(sp)
+    // Save callee-saved s1..s5 (x9, x18..x21)
+    emit_u32(c, cc, rv_i(-48, 2, 0, 2, 19))     // addi sp, sp, -48
+    emit_u32(c, cc, rv_s(0, 9, 2, 3))
+    emit_u32(c, cc, rv_s(8, 18, 2, 3))
+    emit_u32(c, cc, rv_s(16, 19, 2, 3))
+    emit_u32(c, cc, rv_s(24, 20, 2, 3))
+    emit_u32(c, cc, rv_s(32, 21, 2, 3))
     emit_u32(c, cc, rv_i(-2048, 2, 0, 2, 19))    // addi sp, sp, -2048
     emit_u32(c, cc, rv_i(-512, 2, 0, 2, 19))     // addi sp, sp, -512
     emit_u32(c, cc, rv_i(1024, 2, 0, 8, 19))     // addi s0, sp, 1024
@@ -184,11 +213,140 @@ fn rv_prologue(c: Vec, cc: Vec) {
 
 fn rv_epilogue_ret(c: Vec, cc: Vec) {
     emit_u32(c, cc, rv_i(512, 8, 0, 2, 19))      // addi sp, s0, 512
+    // Restore callee-saved s1..s5
+    emit_u32(c, cc, rv_i(0, 2, 3, 9, 3))
+    emit_u32(c, cc, rv_i(8, 2, 3, 18, 3))
+    emit_u32(c, cc, rv_i(16, 2, 3, 19, 3))
+    emit_u32(c, cc, rv_i(24, 2, 3, 20, 3))
+    emit_u32(c, cc, rv_i(32, 2, 3, 21, 3))
+    emit_u32(c, cc, rv_i(48, 2, 0, 2, 19))       // addi sp, sp, 48
     emit_u32(c, cc, rv_i(8, 2, 3, 1, 3))         // ld ra, 8(sp)
     emit_u32(c, cc, rv_i(0, 2, 3, 8, 3))         // ld s0, 0(sp)
     emit_u32(c, cc, rv_i(16, 2, 0, 2, 19))       // addi sp, sp, 16
     emit_u32(c, cc, rv_i(0, 1, 0, 0, 103))       // jalr x0, 0(ra)
 }
+
+// Poletto-Sarkar linear-scan register allocator over [start_i, end_i)
+// Assigns up to 5 callee-saved HW regs (0..4); spills overflow to -1.
+fn linear_scan_alloc(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, start_i: int, end_i: int, reg_map: Vec) {
+    let iv_start = new_buf(256)
+    let iv_end = new_buf(256)
+    let mut k = 0
+    while k < 256 {
+        vec_set(iv_start, k, -1)
+        vec_set(iv_end, k, -1)
+        vec_set(reg_map, k, -1)
+        k += 1
+    }
+
+    let mut i = start_i
+    while i < end_i {
+        let op = vec_get(ir_op, i)
+        let d = vec_get(ir_dst, i)
+        let a = vec_get(ir_a, i)
+        let b = vec_get(ir_b, i)
+        let mut has_def = false
+        let mut has_a = false
+        let mut has_b = false
+        if op == 1 or op == 2 or op == 3 or op == 4 or op == 26 or op == 30 { has_def = true }
+        if op == 6 or op == 7 or op == 8 or op == 9 or op == 10 { has_def = true; has_a = true; has_b = true }
+        if op >= 13 and op <= 18 { has_def = true; has_a = true; has_b = true }
+        if op == 28 or op == 29 { has_def = true; has_a = true; has_b = true }
+        if op == 5 or op == 11 or op == 12 or op == 21 or op == 25 or op == 30 { has_a = true }
+
+        if has_def and d >= 0 and d < 256 {
+            if vec_get(iv_start, d) == -1 { vec_set(iv_start, d, i) }
+            if i > vec_get(iv_end, d) { vec_set(iv_end, d, i) }
+        }
+        if has_a and a >= 0 and a < 256 {
+            if vec_get(iv_start, a) != -1 and i > vec_get(iv_end, a) { vec_set(iv_end, a, i) }
+        }
+        if has_b and b >= 0 and b < 256 {
+            if vec_get(iv_start, b) != -1 and i > vec_get(iv_end, b) { vec_set(iv_end, b, i) }
+        }
+        i += 1
+    }
+
+
+    // Extend live intervals defined before a loop header and used inside the loop
+    let mut bj = start_i
+    while bj < end_i {
+        if vec_get(ir_op, bj) == 20 {
+            let tid = vec_get(ir_a, bj)
+            let mut hp = start_i
+            while hp < bj {
+                if vec_get(ir_op, hp) == 19 and vec_get(ir_a, hp) == tid {
+                    let mut vr = 0
+                    while vr < 256 {
+                        let vs = vec_get(iv_start, vr)
+                        let ve = vec_get(iv_end, vr)
+                        if vs != -1 and vs < hp and ve >= hp and ve < bj {
+                            vec_set(iv_end, vr, bj)
+                        }
+                        vr += 1
+                    }
+                }
+                hp += 1
+            }
+        }
+        bj += 1
+    }
+
+    let act_vreg = new_buf(5)
+    let act_end = new_buf(5)
+    let mut pk = 0
+    while pk < 5 { vec_set(act_vreg, pk, -1) vec_set(act_end, pk, -1) pk += 1 }
+
+    let mut pos = start_i
+    while pos < end_i {
+        let mut p = 0
+        while p < 5 {
+            if vec_get(act_vreg, p) != -1 and vec_get(act_end, p) < pos {
+                vec_set(act_vreg, p, -1)
+                vec_set(act_end, p, -1)
+            }
+            p += 1
+        }
+        let mut r = 0
+        while r < 256 {
+            if vec_get(iv_start, r) == pos and vec_get(reg_map, r) == -1 {
+                let rend = vec_get(iv_end, r)
+                let mut free_p = -1
+                let mut fp = 0
+                while fp < 5 {
+                    if vec_get(act_vreg, fp) == -1 and free_p == -1 { free_p = fp }
+                    fp += 1
+                }
+                if free_p != -1 {
+                    vec_set(act_vreg, free_p, r)
+                    vec_set(act_end, free_p, rend)
+                    vec_set(reg_map, r, free_p)
+                } else {
+                    let mut spill_p = 0
+                    let mut max_end = vec_get(act_end, 0)
+                    let mut sp = 1
+                    while sp < 5 {
+                        if vec_get(act_end, sp) > max_end {
+                            max_end = vec_get(act_end, sp)
+                            spill_p = sp
+                        }
+                        sp += 1
+                    }
+                    if max_end > rend {
+                        let old_v = vec_get(act_vreg, spill_p)
+                        vec_set(reg_map, old_v, -1)
+                        vec_set(act_vreg, spill_p, r)
+                        vec_set(act_end, spill_p, rend)
+                        vec_set(reg_map, r, spill_p)
+                    }
+                }
+            }
+            r += 1
+        }
+        pos += 1
+    }
+}
+
 
 fn rv_load_imm(c: Vec, cc: Vec, rd: int, val: int) {
     if val >= -2048 and val <= 2047 {
@@ -339,6 +497,14 @@ fn compile_ir_pass(
     let mut cur_param_idx = 0
     let mut in_func = false
     let mut cached_r = -1
+    let reg_map = new_buf(256)
+    let mut top_end = ir_cnt
+    let mut ts = 0
+    while ts < ir_cnt {
+        if vec_get(ir_op, ts) == 22 and top_end == ir_cnt { top_end = ts }
+        ts += 1
+    }
+    linear_scan_alloc(ir_op, ir_dst, ir_a, ir_b, 0, top_end, reg_map)
 
     rv_prologue(c, cc)
 
@@ -352,13 +518,14 @@ fn compile_ir_pass(
 
         if op == 1 or op == 3 {
             rv_load_imm(c, cc, 5, a)
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
             cached_r = d
             if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
         } else if op == 2 {
             let soff = buf_len(roc)
             emit_str_bytes(rodata, roc, s)
             emit_u8(rodata, roc, 10)
+            emit_u8(rodata, roc, 0)
             let slen = len(s) + 1
             if d >= 0 and d < 256 {
                 vec_set(reg_is_str, d, 1)
@@ -368,39 +535,39 @@ fn compile_ir_pass(
         } else if op == 4 {
             let slot = find_or_add_var(var_names, var_cnt, s)
             rv_load_slot(c, cc, 5, 256 + slot)
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
             cached_r = d
             if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
         } else if op == 5 {
             let slot = find_or_add_var(var_names, var_cnt, s)
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
             rv_store_slot(c, cc, 5, 256 + slot)
             cached_r = a
         } else if op == 6 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(0, 6, 5, 0, 5)) // add t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 7 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(32, 6, 5, 0, 5)) // sub t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 8 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(1, 6, 5, 0, 5)) // mul t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 9 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(1, 6, 5, 4, 5)) // div t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 10 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(1, 6, 5, 6, 5)) // rem t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 11 {
             cached_r = -1
             if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
@@ -413,48 +580,48 @@ fn compile_ir_pass(
                 emit_u32(c, cc, rv_i(64, 0, 0, 17, 19)) // li a7, 64
                 emit_u32(c, cc, 115)                    // ecall
             } else {
-                rv_load_slot(c, cc, 10, a)
+                rv_load_vreg(c, cc, 10, a, reg_map)
                 let delta = print_int_pos - buf_len(cc)
                 emit_u32(c, cc, rv_j(delta, 1)) // jal ra, print_int
             }
         } else if op == 12 {
             cached_r = -1
-            if a >= 0 { rv_load_slot(c, cc, 10, a) }
+            if a >= 0 { rv_load_vreg(c, cc, 10, a, reg_map) }
             rv_epilogue_ret(c, cc)
         } else if op == 13 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(32, 6, 5, 0, 7)) // sub t2, t0, t1
             emit_u32(c, cc, rv_i(1, 7, 3, 5, 19)) // seqz t0, t2
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 14 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(32, 6, 5, 0, 7)) // sub t2, t0, t1
             emit_u32(c, cc, rv_r(0, 7, 0, 3, 5))  // snez t0, t2
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 15 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(0, 6, 5, 2, 5))  // slt t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 16 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(0, 5, 6, 2, 5))  // slt t0, t1, t0
             emit_u32(c, cc, rv_i(1, 5, 4, 5, 19)) // xori t0, t0, 1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 17 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(0, 5, 6, 2, 5))  // slt t0, t1, t0
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 18 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(0, 6, 5, 2, 5))  // slt t0, t0, t1
             emit_u32(c, cc, rv_i(1, 5, 4, 5, 19)) // xori t0, t0, 1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 19 {
             cached_r = -1
             vec_set(lbl_pos, a, buf_len(cc))
@@ -464,10 +631,13 @@ fn compile_ir_pass(
             emit_u32(c, cc, rv_j(delta, 0)) // j label
         } else if op == 21 {
             cached_r = -1
-            rv_load_slot(c, cc, 5, a)
+            rv_load_vreg(c, cc, 5, a, reg_map)
             let delta = vec_get(lbl_pos, b) - buf_len(cc)
             emit_u32(c, cc, rv_b(delta, 0, 5, 0)) // beq t0, x0, label
         } else if op == 22 {
+            let mut f_end = i + 1
+            while f_end < ir_cnt and vec_get(ir_op, f_end) != 23 { f_end += 1 }
+            linear_scan_alloc(ir_op, ir_dst, ir_a, ir_b, i + 1, f_end, reg_map)
             cached_r = -1
             in_func = true
             var_names = new_sbuf(64)
@@ -506,7 +676,7 @@ fn compile_ir_pass(
             cached_r = -1
             let mut k = 0
             while k < arg_cnt {
-                rv_load_slot(c, cc, 10 + k, vec_get(arg_regs, k))
+                rv_load_vreg(c, cc, 10 + k, vec_get(arg_regs, k), reg_map)
                 k += 1
             }
             arg_cnt = 0
@@ -524,6 +694,54 @@ fn compile_ir_pass(
             } else if s == "mem_write64" {
                 emit_u32(c, cc, rv_s(0, 11, 10, 3))     // sd a1, 0(a0)
                 emit_u32(c, cc, rv_i(0, 0, 0, 10, 19))   // li a0, 0
+            } else if s == "munmap" {
+                emit_u32(c, cc, rv_i(215, 0, 0, 17, 19)) // li a7, 215 (SYS_munmap)
+                emit_u32(c, cc, 115)                     // ecall
+            } else if s == "mem_read8" {
+                emit_u32(c, cc, rv_i(0, 10, 4, 10, 3))   // lbu a0, 0(a0)
+            } else if s == "mem_write8" {
+                emit_u32(c, cc, rv_s(0, 11, 10, 0))     // sb a1, 0(a0)
+                emit_u32(c, cc, rv_i(0, 0, 0, 10, 19))   // li a0, 0
+            } else if s == "os_write" {
+                emit_u32(c, cc, rv_i(64, 0, 0, 17, 19))  // li a7, 64 (SYS_write)
+                emit_u32(c, cc, 115)                     // ecall
+            } else if s == "os_read" {
+                emit_u32(c, cc, rv_i(63, 0, 0, 17, 19))  // li a7, 63 (SYS_read)
+                emit_u32(c, cc, 115)                     // ecall
+            } else if s == "char_at" {
+                emit_u32(c, cc, rv_r(0, 11, 10, 0, 10))  // add a0, a0, a1
+                emit_u32(c, cc, rv_i(0, 10, 4, 10, 3))   // lbu a0, 0(a0)
+            } else if s == "len" {
+                emit_u32(c, cc, rv_i(0, 10, 0, 5, 19))   // mv t0, a0
+                emit_u32(c, cc, rv_i(0, 0, 0, 10, 19))   // li a0, 0
+                emit_u32(c, cc, rv_r(0, 10, 5, 0, 6))    // add t1, t0, a0
+                emit_u32(c, cc, rv_i(0, 6, 4, 6, 3))     // lbu t1, 0(t1)
+                emit_u32(c, cc, rv_b(20, 0, 6, 0))       // beq t1, x0, +20 (.done)
+                emit_u32(c, cc, rv_i(10, 0, 0, 7, 19))   // li t2, 10
+                emit_u32(c, cc, rv_b(12, 7, 6, 0))       // beq t1, t2, +12 (.done)
+                emit_u32(c, cc, rv_i(1, 10, 0, 10, 19))  // addi a0, a0, 1
+                emit_u32(c, cc, rv_j(-24, 0))            // j .loop
+            } else if s == "streq" {
+                emit_u32(c, cc, rv_i(0, 0, 0, 5, 19))    // t0 = 0 (idx)
+                emit_u32(c, cc, rv_i(10, 0, 0, 28, 19))  // t3 = 10 ('\n')
+                // .loop (offset 0)
+                emit_u32(c, cc, rv_r(0, 5, 10, 0, 6))    // t1 = a0 + t0
+                emit_u32(c, cc, rv_i(0, 6, 4, 6, 3))     // t1 = lbu 0(t1)
+                emit_u32(c, cc, rv_r(0, 5, 11, 0, 7))    // t2 = a1 + t0
+                emit_u32(c, cc, rv_i(0, 7, 4, 7, 3))     // t2 = lbu 0(t2)
+                emit_u32(c, cc, rv_b(8, 28, 6, 1))       // bne t1, t3, +8
+                emit_u32(c, cc, rv_i(0, 0, 0, 6, 19))    // t1 = 0
+                emit_u32(c, cc, rv_b(8, 28, 7, 1))       // bne t2, t3, +8
+                emit_u32(c, cc, rv_i(0, 0, 0, 7, 19))    // t2 = 0
+                emit_u32(c, cc, rv_b(24, 7, 6, 1))       // bne t1, t2, +24 (.neq)
+                emit_u32(c, cc, rv_b(12, 0, 6, 0))       // beq t1, x0, +12 (.eq)
+                emit_u32(c, cc, rv_i(1, 5, 0, 5, 19))    // t0 += 1
+                emit_u32(c, cc, rv_j(-44, 0))            // j .loop
+                // .eq
+                emit_u32(c, cc, rv_i(1, 0, 0, 10, 19))   // li a0, 1
+                emit_u32(c, cc, rv_j(8, 0))              // j .end
+                // .neq
+                emit_u32(c, cc, rv_i(0, 0, 0, 10, 19))   // li a0, 0
             } else {
                 let fc = vec_get(fn_cnt, 0)
                 let mut target = 0
@@ -535,25 +753,25 @@ fn compile_ir_pass(
                 let delta = target - buf_len(cc)
                 emit_u32(c, cc, rv_j(delta, 1)) // jal ra, target
             }
-            rv_store_slot(c, cc, 10, d)
+            rv_store_vreg(c, cc, 10, d, reg_map)
             if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
         } else if op == 27 {
             cached_r = -1
             rv_exit0(c, cc)
         } else if op == 28 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(0, 6, 5, 7, 5)) // and t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 29 {
-            if cached_r != a { rv_load_slot(c, cc, 5, a) }
-            cached_r = d; rv_load_slot(c, cc, 6, b)
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(0, 6, 5, 6, 5)) // or t0, t0, t1
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 30 {
-            rv_load_slot(c, cc, 5, a)
+            rv_load_vreg(c, cc, 5, a, reg_map)
             emit_u32(c, cc, rv_i(1, 5, 3, 5, 19)) // seqz t0, t0
-            rv_store_slot(c, cc, 5, d)
+            rv_store_vreg(c, cc, 5, d, reg_map)
         }
         i += 1
     }
@@ -571,8 +789,17 @@ if args_len() < 2 {
 
 let in_path = args_get(1)
 let mut out_path = "a.out"
-if args_len() >= 4 and args_get(2) == "-o" {
-    out_path = args_get(3)
+let mut emit_dwarf = false
+let mut ai = 2
+while ai < args_len() {
+    let arg = args_get(ai)
+    if arg == "-o" and ai + 1 < args_len() {
+        ai += 1
+        out_path = args_get(ai)
+    } else if arg == "-g" or arg == "--debug" {
+        emit_dwarf = true
+    }
+    ai += 1
 }
 
 if !fs_exists(in_path) {
@@ -644,25 +871,268 @@ let fn_pos = new_buf(128)
 let fn_cnt = new_cnt()
 
 // Pass 1: measure layout
+let base_vaddr = 65536 // 0x10000
 let c1 = new_buf(32768)
 let cc1 = new_cnt()
 let ro1 = new_buf(8192)
 let roc1 = new_cnt()
 let pi_off = compile_ir_pass(ir_cnt, ir_op, ir_dst, ir_a, ir_b, ir_s, c1, cc1, ro1, roc1, 0, lbl_pos, fn_names, fn_pos, fn_cnt, 0)
 let code_sz = buf_len(cc1)
+let ro_sz_est = buf_len(roc1)
+let mut phnum = 2 // RX PT_LOAD + RW PT_GNU_STACK
+if ro_sz_est > 0 { phnum = 3 } // RX PT_LOAD + R PT_LOAD (.rodata) + RW PT_GNU_STACK
+let hdr_size = 64 + phnum * 56
+let entry_vaddr = base_vaddr + hdr_size
+let ro_file_off = ((hdr_size + code_sz + 4095) / 4096) * 4096
+let ro_base_vaddr = base_vaddr + ro_file_off
+let ro_code_off = ro_file_off - hdr_size
 
-// Pass 2: emit final machine code
+// Pass 2: emit final machine code with page-aligned PC-relative rodata offset
 let c2 = new_buf(32768)
 let cc2 = new_cnt()
 let ro2 = new_buf(8192)
 let roc2 = new_cnt()
-let _ = compile_ir_pass(ir_cnt, ir_op, ir_dst, ir_a, ir_b, ir_s, c2, cc2, ro2, roc2, code_sz, lbl_pos, fn_names, fn_pos, fn_cnt, pi_off)
+let _ = compile_ir_pass(ir_cnt, ir_op, ir_dst, ir_a, ir_b, ir_s, c2, cc2, ro2, roc2, ro_code_off, lbl_pos, fn_names, fn_pos, fn_cnt, pi_off)
 
-// Assemble ELF64 (EM_RISCV = 243, e_flags = 0x0)
-let hdr_size = 120
+// Assemble W^X hardened ELF64 (EM_RISCV = 243: RX code, R rodata, RW GNU_STACK)
+
+fn emit_sleb_1byte(buf: Vec, cnt: Vec, v: int) {
+    let mut x = v
+    if x < 0 { x += 128 }
+    emit_u8(buf, cnt, x)
+}
+
+fn emit_dwarf_str(buf: Vec, cnt: Vec, st: str) {
+    let n = len(st)
+    let mut i = 0
+    while i < n { emit_u8(buf, cnt, char_at(st, i)) i += 1 }
+    emit_u8(buf, cnt, 0)
+}
+
+fn build_shstrtab(buf: Vec, cnt: Vec) {
+    emit_u8(buf, cnt, 0)
+    emit_dwarf_str(buf, cnt, ".text")       // 1
+    emit_dwarf_str(buf, cnt, ".debug_line") // 7
+    emit_dwarf_str(buf, cnt, ".symtab")     // 19
+    emit_dwarf_str(buf, cnt, ".strtab")     // 27
+    emit_dwarf_str(buf, cnt, ".shstrtab")   // 35
+}
+fn emit_sym64(buf: Vec, cnt: Vec, st_name: int, st_info: int, st_shndx: int, st_val: int, st_sz: int) {
+    emit_u32(buf, cnt, st_name)
+    emit_u8(buf, cnt, st_info)
+    emit_u8(buf, cnt, 0)
+    emit_u16(buf, cnt, st_shndx)
+    emit_u64(buf, cnt, st_val)
+    emit_u64(buf, cnt, st_sz)
+}
+
+fn build_symtab_strtab(sym_buf: Vec, sym_cnt: Vec, st_buf: Vec, st_cnt: Vec, entry_vaddr: int, code_sz: int, fn_names: SVec, fn_pos: Vec, fn_cnt: Vec) {
+    // strtab offset 0: ""
+    emit_u8(st_buf, st_cnt, 0)
+    // sym 0: STN_UNDEF (required null symbol)
+    emit_sym64(sym_buf, sym_cnt, 0, 0, 0, 0, 0)
+
+    // sym 1: _start (global STT_FUNC)
+    let start_name_off = buf_len(st_cnt)
+    emit_dwarf_str(st_buf, st_cnt, "_start")
+    let fc = vec_get(fn_cnt, 0)
+    let mut start_sz = code_sz
+    if fc > 0 { start_sz = vec_get(fn_pos, 0) }
+    emit_sym64(sym_buf, sym_cnt, start_name_off, 18, 1, entry_vaddr, start_sz)
+
+    // sym 2..: user functions
+    let mut i = 0
+    while i < fc {
+        let nm = svec_get(fn_names, i)
+        let nm_off = buf_len(st_cnt)
+        emit_dwarf_str(st_buf, st_cnt, nm)
+        let fp = vec_get(fn_pos, i)
+        let mut fsz = code_sz - fp
+        if i + 1 < fc { fsz = vec_get(fn_pos, i + 1) - fp }
+        if fsz < 0 { fsz = 0 }
+        emit_sym64(sym_buf, sym_cnt, nm_off, 18, 1, entry_vaddr + fp, fsz)
+        i += 1
+    }
+}
+
+fn emit_shdr_full(elf: Vec, ec: Vec, sh_name: int, sh_type: int, sh_flags: int, sh_addr: int, sh_off: int, sh_sz: int, sh_link: int, sh_info: int, sh_align: int, sh_entsize: int) {
+    emit_u32(elf, ec, sh_name)
+    emit_u32(elf, ec, sh_type)
+    emit_u64(elf, ec, sh_flags)
+    emit_u64(elf, ec, sh_addr)
+    emit_u64(elf, ec, sh_off)
+    emit_u64(elf, ec, sh_sz)
+    emit_u32(elf, ec, sh_link)
+    emit_u32(elf, ec, sh_info)
+    emit_u64(elf, ec, sh_align)
+    emit_u64(elf, ec, sh_entsize)
+}
+
+
+fn build_dwarf_line(buf: Vec, cnt: Vec, entry_vaddr: int, code_sz: int, src_name: str, ir_cnt: int, tl_lines: Vec, tl_cnt: int) {
+    let hdr = new_buf(256)
+    let hc = new_cnt()
+    emit_u8(hdr, hc, 4)   // minimum_instruction_length (4 for ARM64/RV64)
+    emit_u8(hdr, hc, 1)   // maximum_operations_per_instruction (v4)
+    emit_u8(hdr, hc, 1)   // default_is_stmt
+    emit_u8(hdr, hc, 251) // line_base = -5
+    emit_u8(hdr, hc, 14)  // line_range
+    emit_u8(hdr, hc, 13)  // opcode_base
+    emit_u8(hdr, hc, 0); emit_u8(hdr, hc, 1); emit_u8(hdr, hc, 1); emit_u8(hdr, hc, 1)
+    emit_u8(hdr, hc, 1); emit_u8(hdr, hc, 0); emit_u8(hdr, hc, 0); emit_u8(hdr, hc, 0)
+    emit_u8(hdr, hc, 1); emit_u8(hdr, hc, 0); emit_u8(hdr, hc, 0); emit_u8(hdr, hc, 1)
+    emit_u8(hdr, hc, 0)
+    emit_dwarf_str(hdr, hc, src_name)
+    emit_u8(hdr, hc, 0)
+    emit_u8(hdr, hc, 0)
+    emit_u8(hdr, hc, 0)
+    emit_u8(hdr, hc, 0)
+
+    let prog = new_buf(2048)
+    let pc = new_cnt()
+    emit_u8(prog, pc, 0); emit_u8(prog, pc, 9); emit_u8(prog, pc, 2)
+    emit_u64(prog, pc, entry_vaddr)
+    let mut rows = 8
+    if tl_cnt > 0 {
+        rows = tl_cnt
+        if rows > 32 { rows = 32 }
+    } else if ir_cnt < rows {
+        rows = ir_cnt
+    }
+    if rows < 1 { rows = 1 }
+    let step_pc = ((code_sz / rows) / 4) * 4
+    let mut prev_pc = 0
+    let mut prev_ln = 1
+    let mut ri = 0
+    while ri < rows {
+        let mut cur_ln = ri + 1
+        if tl_cnt > 0 {
+            let idx = (ri * tl_cnt) / rows
+            cur_ln = vec_get(tl_lines, idx)
+        }
+        if ri == 0 and cur_ln != 1 {
+            let dl0 = cur_ln - prev_ln
+            if dl0 >= -64 and dl0 <= 63 {
+                emit_u8(prog, pc, 3)
+                emit_sleb_1byte(prog, pc, dl0)
+                prev_ln = cur_ln
+            }
+        } else if ri > 0 and step_pc > 0 {
+            let next_pc = ri * step_pc
+            let dpc = next_pc - prev_pc
+            prev_pc = next_pc
+            emit_u8(prog, pc, 9)
+            emit_u16(prog, pc, dpc)
+            let dl = cur_ln - prev_ln
+            if dl >= -64 and dl <= 63 {
+                emit_u8(prog, pc, 3)
+                emit_sleb_1byte(prog, pc, dl)
+                prev_ln = cur_ln
+            }
+        }
+        emit_u8(prog, pc, 1)
+        ri += 1
+    }
+    let rem_pc = code_sz - prev_pc
+    if rem_pc > 0 {
+        emit_u8(prog, pc, 9)
+        emit_u16(prog, pc, rem_pc)
+    }
+    emit_u8(prog, pc, 0); emit_u8(prog, pc, 1); emit_u8(prog, pc, 1)
+
+    let hdr_len = buf_len(hc)
+    let unit_len = 2 + 4 + hdr_len + buf_len(pc)
+    emit_u32(buf, cnt, unit_len)
+    emit_u16(buf, cnt, 4)
+    emit_u32(buf, cnt, hdr_len)
+    let mut i = 0
+    while i < hdr_len { emit_u8(buf, cnt, vec_get(hdr, i)) i += 1 }
+    let mut j = 0
+    while j < buf_len(pc) { emit_u8(buf, cnt, vec_get(prog, j)) j += 1 }
+}
+
+fn emit_shdr(elf: Vec, ec: Vec, sh_name: int, sh_type: int, sh_flags: int, sh_addr: int, sh_off: int, sh_sz: int, sh_align: int) {
+    emit_u32(elf, ec, sh_name)
+    emit_u32(elf, ec, sh_type)
+    emit_u64(elf, ec, sh_flags)
+    emit_u64(elf, ec, sh_addr)
+    emit_u64(elf, ec, sh_off)
+    emit_u64(elf, ec, sh_sz)
+    emit_u32(elf, ec, 0)
+    emit_u32(elf, ec, 0)
+    emit_u64(elf, ec, sh_align)
+    emit_u64(elf, ec, 0)
+}
+
 let ro_sz = buf_len(roc2)
-let total_sz = hdr_size + buf_len(cc2) + ro_sz
-let elf = new_buf(total_sz + 16)
+let mut base_end = hdr_size + buf_len(cc2)
+if ro_sz > 0 { base_end = ro_file_off + ro_sz }
+
+let dbg_buf = new_buf(4096)
+let dbg_cnt = new_cnt()
+let sym_buf = new_buf(4096)
+let sym_cnt = new_cnt()
+let st_buf = new_buf(4096)
+let st_cnt = new_cnt()
+let str_buf = new_buf(256)
+let str_cnt = new_cnt()
+let mut shoff = 0
+let mut shnum = 0
+let mut shstrndx = 0
+let mut dbg_off = 0
+let mut sym_off = 0
+let mut st_off = 0
+let mut str_off = 0
+let mut final_sz = base_end
+if emit_dwarf {
+    let mut dbg_src = in_path
+    let tiline_p = in_path + ".tiline"
+    if fs_exists(tiline_p) {
+        let tld = fs_read(tiline_p)
+        if len(tld) > 4 and substr(tld, 0, 4) == "SRC|" {
+            let mut eol = 4
+            while eol < len(tld) and char_at(tld, eol) != 10 { eol += 1 }
+            if eol > 4 { dbg_src = substr(tld, 4, eol - 4) }
+        }
+    }
+    let tl_lines = new_buf(1024)
+    let mut tl_cnt = 0
+    if fs_exists(tiline_p) {
+        let tld2 = fs_read(tiline_p)
+        let tn2 = len(tld2)
+        let mut tp = 0
+        while tp < tn2 {
+            let mut te = tp
+            while te < tn2 and char_at(tld2, te) != 10 { te += 1 }
+            if te - tp > 2 and char_at(tld2, tp) == 76 and char_at(tld2, tp + 1) == 124 {
+                let mut lv = 0
+                let mut lp = tp + 2
+                while lp < te {
+                    let lc = char_at(tld2, lp)
+                    if lc >= 48 and lc <= 57 { lv = lv * 10 + (lc - 48) }
+                    lp += 1
+                }
+                if lv > 0 and tl_cnt < 1000 {
+                    vec_set(tl_lines, tl_cnt, lv)
+                    tl_cnt += 1
+                }
+            }
+            tp = te + 1
+        }
+    }
+    build_dwarf_line(dbg_buf, dbg_cnt, entry_vaddr, buf_len(cc2), dbg_src, ir_cnt, tl_lines, tl_cnt)
+    build_symtab_strtab(sym_buf, sym_cnt, st_buf, st_cnt, entry_vaddr, buf_len(cc2), fn_names, fn_pos, fn_cnt)
+    build_shstrtab(str_buf, str_cnt)
+    dbg_off = base_end
+    sym_off = ((dbg_off + buf_len(dbg_cnt) + 7) / 8) * 8
+    st_off = sym_off + buf_len(sym_cnt)
+    str_off = st_off + buf_len(st_cnt)
+    shoff = ((str_off + buf_len(str_cnt) + 7) / 8) * 8
+    shnum = 6
+    shstrndx = 5
+    final_sz = shoff + shnum * 64
+}
+let elf = new_buf(final_sz + 32)
 let ec = new_cnt()
 
 emit_u8(elf, ec, 127); emit_u8(elf, ec, 69); emit_u8(elf, ec, 76); emit_u8(elf, ec, 70)
@@ -670,29 +1140,71 @@ emit_u8(elf, ec, 2); emit_u8(elf, ec, 1); emit_u8(elf, ec, 1); emit_u8(elf, ec, 
 let mut z = 0
 while z < 8 { emit_u8(elf, ec, 0) z += 1 }
 emit_u16(elf, ec, 2); emit_u16(elf, ec, 243); emit_u32(elf, ec, 1) // EM_RISCV = 243
-emit_u64(elf, ec, 65656) // e_entry = 0x10078
-emit_u64(elf, ec, 64); emit_u64(elf, ec, 0); emit_u32(elf, ec, 0)
-emit_u16(elf, ec, 64); emit_u16(elf, ec, 56); emit_u16(elf, ec, 1)
-emit_u16(elf, ec, 0); emit_u16(elf, ec, 0); emit_u16(elf, ec, 0)
+emit_u64(elf, ec, entry_vaddr)
+emit_u64(elf, ec, 64); emit_u64(elf, ec, shoff); emit_u32(elf, ec, 0)
+emit_u16(elf, ec, 64); emit_u16(elf, ec, 56); emit_u16(elf, ec, phnum)
+if emit_dwarf {
+    emit_u16(elf, ec, 64); emit_u16(elf, ec, shnum); emit_u16(elf, ec, shstrndx)
+} else {
+    emit_u16(elf, ec, 0); emit_u16(elf, ec, 0); emit_u16(elf, ec, 0)
+}
 
+// PT_LOAD 0: PF_R | PF_X (headers + .text)
+let rx_sz = hdr_size + buf_len(cc2)
 emit_u32(elf, ec, 1); emit_u32(elf, ec, 5)
-emit_u64(elf, ec, 0); emit_u64(elf, ec, 65536); emit_u64(elf, ec, 65536) // 0x10000
-emit_u64(elf, ec, total_sz); emit_u64(elf, ec, total_sz); emit_u64(elf, ec, 4096)
+emit_u64(elf, ec, 0); emit_u64(elf, ec, base_vaddr); emit_u64(elf, ec, base_vaddr)
+emit_u64(elf, ec, rx_sz); emit_u64(elf, ec, rx_sz); emit_u64(elf, ec, 4096)
+
+// PT_LOAD 1: PF_R (page-aligned read-only .rodata, non-executable)
+if ro_sz > 0 {
+    emit_u32(elf, ec, 1); emit_u32(elf, ec, 4)
+    emit_u64(elf, ec, ro_file_off); emit_u64(elf, ec, ro_base_vaddr); emit_u64(elf, ec, ro_base_vaddr)
+    emit_u64(elf, ec, ro_sz); emit_u64(elf, ec, ro_sz); emit_u64(elf, ec, 4096)
+}
+
+// PT_GNU_STACK: PF_R | PF_W (non-executable stack)
+emit_u32(elf, ec, 1685382481); emit_u32(elf, ec, 6)
+emit_u64(elf, ec, 0); emit_u64(elf, ec, 0); emit_u64(elf, ec, 0)
+emit_u64(elf, ec, 0); emit_u64(elf, ec, 0); emit_u64(elf, ec, 16)
 
 let mut ci = 0
 while ci < buf_len(cc2) {
     emit_u8(elf, ec, vec_get(c2, ci))
     ci += 1
 }
-let mut ri = 0
-while ri < ro_sz {
-    emit_u8(elf, ec, vec_get(ro2, ri))
-    ri += 1
+if ro_sz > 0 {
+    while buf_len(ec) < ro_file_off {
+        emit_u8(elf, ec, 0)
+    }
+    let mut ri = 0
+    while ri < ro_sz {
+        emit_u8(elf, ec, vec_get(ro2, ri))
+        ri += 1
+    }
+}
+
+if emit_dwarf {
+    let mut di = 0
+    while di < buf_len(dbg_cnt) { emit_u8(elf, ec, vec_get(dbg_buf, di)) di += 1 }
+    while buf_len(ec) < sym_off { emit_u8(elf, ec, 0) }
+    let mut yi = 0
+    while yi < buf_len(sym_cnt) { emit_u8(elf, ec, vec_get(sym_buf, yi)) yi += 1 }
+    let mut ti = 0
+    while ti < buf_len(st_cnt) { emit_u8(elf, ec, vec_get(st_buf, ti)) ti += 1 }
+    let mut si = 0
+    while si < buf_len(str_cnt) { emit_u8(elf, ec, vec_get(str_buf, si)) si += 1 }
+    while buf_len(ec) < shoff { emit_u8(elf, ec, 0) }
+    emit_shdr_full(elf, ec, 0,  0, 0, 0,           0,        0,                0, 0, 0,       0)
+    emit_shdr_full(elf, ec, 1,  1, 6, entry_vaddr, hdr_size, buf_len(cc2),     0, 0, 4, 0)
+    emit_shdr_full(elf, ec, 7,  1, 0, 0,           dbg_off,  buf_len(dbg_cnt), 0, 0, 1,       0)
+    emit_shdr_full(elf, ec, 19, 2, 0, 0,           sym_off,  buf_len(sym_cnt), 4, 1, 8,       24)
+    emit_shdr_full(elf, ec, 27, 3, 0, 0,           st_off,   buf_len(st_cnt),  0, 0, 1,       0)
+    emit_shdr_full(elf, ec, 35, 3, 0, 0,           str_off,  buf_len(str_cnt), 0, 0, 1,       0)
 }
 
 let rc = write_bytes_file(out_path, elf, ec)
 if rc == 0 {
-    print("Built IR->RISC-V 64 ELF64: " + out_path + " (" + int_to_str(total_sz) + " bytes, " + int_to_str(buf_len(cc2)) + " bytes code, " + int_to_str(ro_sz) + " bytes rodata, unified .tib IR)")
+    print("Built IR->RISC-V 64 ELF64: " + out_path + " (" + int_to_str(final_sz) + " bytes, " + int_to_str(buf_len(cc2)) + " bytes code, " + int_to_str(ro_sz) + " bytes rodata, unified .tib IR)")
 } else {
     print("ti-ir-riscv64 failed (exit " + int_to_str(rc) + ")")
     exit(1)

@@ -1,0 +1,50 @@
+import "std_os.ti"
+
+// 1. Byte memory ops (mem_write8 / mem_read8 / os_mem_copy / os_mem_zero)
+let buf = mmap_alloc(64)
+let _ = os_mem_zero(buf, 64)
+let _ = mem_write8(buf + 0, 72)  // 'H'
+let _ = mem_write8(buf + 1, 73)  // 'I'
+let _ = mem_write8(buf + 2, 10)  // '\n'
+let dst = mmap_alloc(64)
+let _ = os_mem_copy(dst, buf, 3)
+let _ = os_write(1, dst, 3)
+let _ = munmap(buf, 64)
+let _ = munmap(dst, 64)
+
+// 2. O(1) Slab allocator
+let sl = os_slab_new(16, 4)
+let p1 = os_slab_alloc(sl)
+let p2 = os_slab_alloc(sl)
+let u1 = os_slab_used(sl)
+let _ = os_slab_free(sl, p1)
+let u2 = os_slab_used(sl)
+let p3 = os_slab_alloc(sl)
+let reused_same = 0
+if p3 == p1 {
+    print(111)
+} else {
+    print(0)
+}
+print(u1)
+print(u2)
+
+// 3. Sort & Binary Search on os_vec + munmap free
+let v = os_vec_new(8)
+let _ = os_vec_push(v, 42)
+let _ = os_vec_push(v, 7)
+let _ = os_vec_push(v, 99)
+let _ = os_vec_push(v, 13)
+let _ = os_vec_push(v, 25)
+let _ = os_sort(v)
+print(os_vec_get(v, 0))
+print(os_bsearch(v, 42))
+print(os_bsearch(v, 77))
+let _ = os_vec_free(v)
+
+// 4. Compact byte bitset
+let bs = os_bitset_new(32)
+let _ = os_bitset_set(bs, 5, 1)
+print(os_bitset_get(bs, 5))
+print(os_bitset_get(bs, 6))
+let _ = munmap(bs, 32)

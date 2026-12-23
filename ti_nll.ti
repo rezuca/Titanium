@@ -1,0 +1,280 @@
+// ti_nll.ti — Titanium Non-Lexical Lifetime (NLL) Analyzer & Auto-Drop Lowerer
+// Pure Titanium, zero Python.
+// Tracks owned allocations (mmap_alloc, os_vec_new, os_map_new, os_ring_new, os_slab_new, os_bitset_new),
+// computes exact last-use line, and either reports release points or emits an auto-dropped .ti file.
+//
+// Usage:
+//   ti-nll <file.ti>
+//   ti-nll --emit <out.ti> <file.ti>
+
+fn is_al(c: int) -> bool { return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 }
+fn is_dg(c: int) -> bool { return c >= 48 and c <= 57 }
+fn is_an(c: int) -> bool { return is_al(c) or is_dg(c) }
+
+fn alloc_kind_of(s: str) -> str {
+    if s == "mmap_alloc" { return "mmap" }
+    if s == "os_vec_new" { return "vec" }
+    if s == "os_map_new" { return "map" }
+    if s == "os_ring_new" { return "ring" }
+    if s == "os_slab_new" { return "slab" }
+    if s == "os_bitset_new" { return "bitset" }
+    return ""
+}
+
+fn line_indent(ln: str) -> str {
+    let n = len(ln)
+    let mut i = 0
+    while i < n and (char_at(ln, i) == 32 or char_at(ln, i) == 9) { i += 1 }
+    return substr(ln, 0, i)
+}
+
+fn extract_call_arg1(ln: str, fn_name: str) -> str {
+    let n = len(ln)
+    let fl = len(fn_name)
+    let mut i = 0
+    while i + fl < n {
+        if substr(ln, i, fl) == fn_name and char_at(ln, i + fl) == 40 {
+            let mut j = i + fl + 1
+            while j < n and (char_at(ln, j) == 32 or char_at(ln, j) == 9) { j += 1 }
+            let st = j
+            let mut depth = 0
+            while j < n {
+                let c = char_at(ln, j)
+                if c == 40 { depth += 1 }
+                else if c == 41 {
+                    if depth == 0 { break }
+                    depth -= 1
+                } else if c == 44 and depth == 0 {
+                    break
+                }
+                j += 1
+            }
+            let mut e = j
+            while e > st and (char_at(ln, e - 1) == 32 or char_at(ln, e - 1) == 9) { e -= 1 }
+            if e > st { return substr(ln, st, e - st) }
+            return ""
+        }
+        i += 1
+    }
+    return ""
+}
+
+fn drop_call_for(kind: str, name: str, sz_expr: str) -> str {
+    if kind == "vec" { return "os_vec_free(" + name + ")" }
+    if kind == "map" { return "os_map_free(" + name + ")" }
+    if kind == "mmap" and len(sz_expr) > 0 { return "munmap(" + name + ", " + sz_expr + ")" }
+    if len(sz_expr) > 0 { return "munmap(" + name + ", " + sz_expr + ")" }
+    return "munmap(" + name + ", 4096)"
+}
+
+fn line_has_call(ln: str, fn_name: str) -> bool {
+    let n = len(ln)
+    let fn_len = len(fn_name)
+    let mut i = 0
+    while i + fn_len < n {
+        if substr(ln, i, fn_len) == fn_name and char_at(ln, i + fn_len) == 40 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+fn line_has_ident(ln: str, target: str) -> bool {
+    let n = len(ln)
+    let tn = len(target)
+    if tn == 0 { return false }
+    let mut i = 0
+    while i < n {
+        let c = char_at(ln, i)
+        if c == 47 and i + 1 < n and char_at(ln, i + 1) == 47 { return false }
+        if is_al(c) {
+            let st = i
+            while i < n and is_an(char_at(ln, i)) { i += 1 }
+            if substr(ln, st, i - st) == target { return true }
+        } else {
+            i += 1
+        }
+    }
+    return false
+}
+
+fn extract_let_name(ln: str) -> str {
+    let n = len(ln)
+    let mut i = 0
+    while i < n and (char_at(ln, i) == 32 or char_at(ln, i) == 9) { i += 1 }
+    if i + 4 > n or substr(ln, i, 4) != "let " { return "" }
+    i += 4
+    while i < n and (char_at(ln, i) == 32 or char_at(ln, i) == 9) { i += 1 }
+    if i + 4 <= n and substr(ln, i, 4) == "mut " {
+        i += 4
+        while i < n and (char_at(ln, i) == 32 or char_at(ln, i) == 9) { i += 1 }
+    }
+    let st = i
+    while i < n and is_an(char_at(ln, i)) { i += 1 }
+    if i == st { return "" }
+    return substr(ln, st, i - st)
+}
+
+if args_len() < 2 {
+    print("Usage: ti-nll <file.ti>")
+    print("       ti-nll --emit <out.ti> <file.ti>")
+    exit(1)
+}
+
+let mut emit_out = ""
+let mut path = ""
+if args_get(1) == "--emit" {
+    if args_len() < 4 {
+        print("Usage: ti-nll --emit <out.ti> <file.ti>")
+        exit(1)
+    }
+    emit_out = args_get(2)
+    path = args_get(3)
+} else {
+    path = args_get(1)
+}
+
+if !fs_exists(path) {
+    print("error[NLLError]: file not found: " + path)
+    exit(1)
+}
+
+let src = fs_read(path)
+let sn = len(src)
+
+// Pass 1: split lines
+let lines = svec_new()
+let mut i = 0
+let mut ls = 0
+while i <= sn {
+    if i == sn or char_at(src, i) == 10 {
+        svec_push(lines, substr(src, ls, i - ls))
+        ls = i + 1
+    }
+    i += 1
+}
+let lc = svec_len(lines)
+
+// Pass 2: collect owned bindings
+let var_name = svec_new()
+let var_kind = svec_new()
+let var_size = svec_new()
+let var_decl = vec_new()
+let var_last = vec_new()
+let var_freed = vec_new()
+
+let mut li = 0
+while li < lc {
+    let ln = svec_get(lines, li)
+    let vname = extract_let_name(ln)
+    if len(vname) > 0 {
+        let mut kind = ""
+        let mut sz = ""
+        if line_has_call(ln, "mmap_alloc") {
+            kind = "mmap"
+            sz = extract_call_arg1(ln, "mmap_alloc")
+        } else if line_has_call(ln, "os_vec_new") {
+            kind = "vec"
+        } else if line_has_call(ln, "os_map_new") {
+            kind = "map"
+        } else if line_has_call(ln, "os_ring_new") {
+            kind = "ring"
+            sz = extract_call_arg1(ln, "os_ring_new")
+        } else if line_has_call(ln, "os_slab_new") {
+            kind = "slab"
+            sz = extract_call_arg1(ln, "os_slab_new")
+        } else if line_has_call(ln, "os_bitset_new") {
+            kind = "bitset"
+            sz = extract_call_arg1(ln, "os_bitset_new")
+        }
+        if len(kind) > 0 {
+            svec_push(var_name, vname)
+            svec_push(var_kind, kind)
+            svec_push(var_size, sz)
+            vec_push(var_decl, li + 1)
+            vec_push(var_last, li + 1)
+            vec_push(var_freed, 0)
+        }
+    }
+    li += 1
+}
+
+// Pass 3: compute NLL last-use line & check explicit free/munmap calls
+let vc = svec_len(var_name)
+let mut vi = 0
+while vi < vc {
+    let vn = svec_get(var_name, vi)
+    let dline = vec_get(var_decl, vi)
+    let mut scan = dline
+    while scan < lc {
+        let sln = svec_get(lines, scan)
+        if line_has_ident(sln, vn) {
+            vec_set(var_last, vi, scan + 1)
+            if line_has_call(sln, "munmap") or line_has_call(sln, "os_vec_free") or line_has_call(sln, "os_map_free") {
+                vec_set(var_freed, vi, scan + 1)
+            } else if str_contains(sln, "return " + vn) {
+                vec_set(var_freed, vi, -1) // ownership escaped via return
+            }
+        }
+        scan += 1
+    }
+    vi += 1
+}
+
+// Report mode
+if len(emit_out) == 0 {
+    print("NLL / Auto-Drop Report (" + path + "):")
+    if vc == 0 {
+        print("  No heap/mmap allocations detected.")
+        exit(0)
+    }
+    let mut ok_cnt = 0
+    let mut drop_cnt = 0
+    let mut ri = 0
+    while ri < vc {
+        let vn = svec_get(var_name, ri)
+        let vk = svec_get(var_kind, ri)
+        let vs = svec_get(var_size, ri)
+        let dl = vec_get(var_decl, ri)
+        let ll = vec_get(var_last, ri)
+        let fl = vec_get(var_freed, ri)
+        if fl < 0 {
+            print("  [ESCAPED]   " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " (returned to caller)")
+            ok_cnt += 1
+        } else if fl > 0 {
+            print("  [OK]        " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " (freed @ L" + int_to_str(fl) + ")")
+            ok_cnt += 1
+        } else {
+            print("  [AUTO-DROP] " + vn + " (" + vk + "): live L" + int_to_str(dl) + "..L" + int_to_str(ll) + " -> insert `" + drop_call_for(vk, vn, vs) + "` after L" + int_to_str(ll))
+            drop_cnt += 1
+        }
+        ri += 1
+    }
+    print("Summary: " + int_to_str(vc) + " owned binding(s), " + int_to_str(ok_cnt) + " explicitly freed, " + int_to_str(drop_cnt) + " auto-drop point(s)")
+    exit(0)
+}
+
+// Emit mode: insert real auto-drop calls after last-use line
+let mut out_buf = ""
+let mut inserted = 0
+let mut ol = 0
+while ol < lc {
+    let cur_ln = svec_get(lines, ol)
+    out_buf = out_buf + cur_ln + "\n"
+    let ind = line_indent(cur_ln)
+    let mut ri2 = 0
+    while ri2 < vc {
+        if vec_get(var_freed, ri2) == 0 and vec_get(var_last, ri2) == ol + 1 {
+            let vn = svec_get(var_name, ri2)
+            let vk = svec_get(var_kind, ri2)
+            let vs = svec_get(var_size, ri2)
+            out_buf = out_buf + ind + drop_call_for(vk, vn, vs) + " // auto-drop (NLL)\n"
+            inserted += 1
+        }
+        ri2 += 1
+    }
+    ol += 1
+}
+fs_write(emit_out, out_buf)
+print("NLL auto-drop applied: " + emit_out + " (" + int_to_str(inserted) + " drop call(s) inserted)")

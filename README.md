@@ -5,16 +5,31 @@
 ![Dependencies](https://img.shields.io/badge/python%20%2F%20llvm-zero-8957e5)
 ![License](https://img.shields.io/badge/license-Rezuca%20Titanium-informational)
 
-A standalone, self-hosted systems programming language, optimizing IR bytecode VM, and zero-linker x86-64 / ARM64 ELF64 cross-compiler. Built to stay fast, auditable, and reliable for the long term—with zero Python and zero LLVM dependencies.
+A standalone, self-hosted systems programming language, optimizing 3AC IR bytecode VM (`.tib`), and zero-linker cross-compiler targeting **x86-64 ELF64, ARM64 ELF64, RISC-V 64 ELF64, and WebAssembly (`.wasm`)** — zero Python, zero LLVM, and zero `libc` in freestanding outputs.
 
 ## Highlights
 - **Self-hosted compiler (`titanium.ti`)**: Stage-1 -> Stage-2 fixed-point bootstrap from a single C11 seed (`titanium.c`, `ti_rt.h`).
-- **Titanium Engine (`ti_ir.ti`)**: SoA typed AST, type inference, generic type-parameter unification (`error[TypeError]`), ownership (`move`/`drop`, `error[OwnershipError]`), borrow checking (`&x`/`&mut x`, `error[BorrowError]`), `comptime` constant folding, 3AC IR optimizer, and portable `.tib` bytecode VM.
-- **Direct ELF64 backends (`ti_elf.ti`, `ti_arm64_elf.ti`)**: Zero-`gcc`, zero-`ld`, zero-`libc` emitters for both **x86-64** and **ARM64 (`EM_AARCH64=183`)** supporting `let`/`const`/`mut`, `+`/`-`/`*`/`/`/`%`, `if`/`else`, `while`, native `fn` calls & recursion (`return`, up to 4 register args), string literals (`.rodata` via `SYS_write`), kernel heap pages (`mmap_alloc` via `SYS_mmap`), and raw 64-bit memory access (`mem_read64` / `mem_write64`).
-- **Bit-for-bit reproducible builds**: Identical source files produce identical SHA-256 ELF64 binaries on both x86-64 and ARM64.
-- **Capability security (`ti_cap.ti`)**: Static auditor for ambient effects (`fs`, `net`, `shell`, `env`), enforced via `--allow` or `[capabilities]` in `titanium.toml`.
-- **Full single-command toolchain (`ti_cli.ti`)**: `run`, `emit-tib`, `info`, `ir`, `build [--target x86_64|arm64]`, `check`, `fmt`, `lsp`, `pkg`, `cap`, `repl`, and `test`.
-- **Editor support**: JSON-RPC Language Server (`ti_lsp.ti`) and TextMate/VS Code syntax grammar (`titanium.tmLanguage.json`).
+- **Titanium Engine & Optimizer (`ti_ir.ti`)**: SoA typed AST, type inference, generic type-parameter unification, ownership (`move`/`drop`), borrow checking (`&x`/`&mut x`), `comptime` constant folding, `enum`/`match` with `warning[NonExhaustiveMatch]`, short-circuit `and`/`or` branch lowering, and portable `.tib` bytecode VM. Optimizer passes include:
+  - Constant folding & algebraic identities
+  - Dead-code & unreachable-block elimination (`opt_dce`)
+  - Local basic-block CSE with `LOAD` forwarding (`opt_cse`)
+  - Direct self-tail-call optimization (`opt_tco`) using non-aliasing param snapshots
+  - Pure leaf-function inlining (`opt_inline_leaf`)
+  - Loop-invariant constant hoisting (`opt_licm`)
+- **Unified `.tib` IR Backends (`ti_ir_x64.ti`, `ti_ir_arm64.ti`, `ti_ir_riscv64.ti`, `ti_ir_wasm.ti`)**:
+  - **W^X split ELF64 `PT_LOAD` segments** (`R E` code, `R` non-exec `.rodata`, `PT_GNU_STACK` `RW`).
+  - **5-register Poletto–Sarkar linear-scan register allocation** with loop-aware live interval extension (`rbx`/`r12`–`r15`, `x19`–`x23`, `s1`–`s5`).
+  - **DWARF v4 `.debug_line` + `.symtab`/`.strtab` (`-g` / `--debug`)** reading `.tiline` sidecars for real non-comment `.ti` statement line numbers across x86-64, ARM64, and RISC-V 64, while keeping the 5-field `.tib` format backwards-compatible.
+  - **Standalone WebAssembly MVP (`.wasm`)** with inline bare-metal `len`, `char_at`, and `streq`.
+- **Direct ELF64 emitters (`ti_elf.ti`, `ti_arm64_elf.ti`)**: Zero-`gcc`, zero-`ld`, zero-`libc` emitters for x86-64 and ARM64 (`EM_AARCH64=183`).
+- **Bit-for-bit reproducible builds**: Identical source files produce identical SHA-256 outputs across x86-64, ARM64, RISC-V 64, and `.wasm`.
+- **Freestanding OS library (`std_os.ti`)**: Zero-libc `os_vec`, `os_map`, `os_ring`, `os_slab`, `os_bitset`, `os_bsearch`, `os_arena` (8-byte aligned bump arena), `os_vec_sort`, and `os_mem_eq`, plus raw `mmap_alloc`, `munmap`, `mem_read64`/`mem_write64`, and `mem_read8`/`mem_write8`.
+- **Developer & security tooling**:
+  - **`ti-cap` (`ti_cap.ti`)**: Per-module capability budgets (`fs`, `net`, `shell`, `env`, `mem`, `io`) enforced via `--allow` or `[capabilities.<module>]` in `titanium.toml`.
+  - **`ti-nll` (`ti_nll.ti`)**: Non-lexical lifetime analyzer and `--emit <out.ti>` auto-drop lowerer (wired into `ti-cli ir-build --auto-drop`).
+  - **`ti-doc` (`ti_doc.ti`)**: Pure-Titanium Markdown API reference generator (`ti-cli doc`).
+  - **`ti-lsp` (`ti_lsp.ti`)**: JSON-RPC Language Server with diagnostics (errors, warnings, and `ti-cap` checks), `hover`, `definition`, `completion`, and `formatting`.
+  - **`ti-pkg`, `ti-repl`, `titanium.tmLanguage.json`**: Package helper, interactive REPL, and editor syntax grammar.
 
 ## Quick Start
 
@@ -22,19 +37,26 @@ A standalone, self-hosted systems programming language, optimizing IR bytecode V
 sh build.sh
 ```
 
-`build.sh` compiles the C11 seed, bootstraps the self-hosted compiler, builds every toolchain binary into `./bin/`, runs both test suites (**23/23 tests**), and verifies differential backend parity + reproducible ELF64 builds.
+`build.sh` compiles the C11 seed, bootstraps the self-hosted compiler, builds all 18 native binaries into `./bin/`, runs both test suites (**23/23 tests**), and executes `diff_test.sh` (differential parity across IR VM, C11, x86-64 ELF64, and Node.js `.wasm`, bit-for-bit reproducibility checks, and toolchain smoke checks for TCO, `.tiline`, `ti-nll --emit`, `ti-lsp --complete`, and `ti-doc`).
 
 ## CLI Usage
 
 ```sh
 ./bin/ti-cli run example.ti
 ./bin/ti-cli build example.ti -o ./app
-./bin/ti-cli build --target x86_64 app.ti -o ./app-x64
-./bin/ti-cli build --target arm64 app.ti -o ./app-arm64
+./bin/ti-cli ir-build --target x86_64  os_bump.ti -o os_bump_x64
+./bin/ti-cli ir-build --target arm64   os_bump.ti -o os_bump_arm64
+./bin/ti-cli ir-build --target riscv64 os_bump.ti -o os_bump_rv64
+./bin/ti-cli ir-build --target wasm    enum_str_demo.ti -o enum_str.wasm
+./bin/ti-cli ir-build --target macho   example.ti -o example_macho
+./bin/ti-cli ir-build --target pe      example.ti -o example.exe
+./bin/ti-cli ir-build --target x86_64 --auto-drop os_sys_demo.ti -o os_sys_x64
 ./bin/ti-cli emit-tib example.ti -o example.tib
 ./bin/ti-cli info example.tib
 ./bin/ti-cli ir example.ti
 ./bin/ti-cli cap app.ti --manifest titanium.toml
+./bin/ti-cli nll os_sys_demo.ti
+./bin/ti-cli doc std_os.ti
 ./bin/ti-cli lsp --check app.ti
 ./bin/ti-cli pkg init mylib
 ./bin/ti-cli test
@@ -59,22 +81,8 @@ Additional verified bare-metal ELF64 sizes:
 ## Documentation
 - [`SPEC.md`](SPEC.md) — Core language grammar, type/generic rules, ownership/borrowing, capabilities, and stability contract.
 - [`ABI.md`](ABI.md) — Native ELF64 layout, x86-64 & ARM64 calling conventions, stack alignment, and Linux syscall table.
-- [`diff_test.sh`](diff_test.sh) — Differential parity (IR VM == C11 == x86-64 ELF64) and bit-for-bit reproducibility checks.
+- [`diff_test.sh`](diff_test.sh) — Differential parity, reproducibility, and toolchain smoke checks.
 - [`LICENSE`](LICENSE) — Rezuca Titanium License.
 
 ## Author
 Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
-
-## Unified `.tib` IR Backends & Bare-Metal OS
-
-A single `ti_ir.ti` frontend and optimizer (constant folding, `comptime`, algebraic identities, dead-code elimination) emits `.tib` 3AC IR straight to three freestanding ELF64 targets — zero C11, zero `gcc`, zero `libc`, zero linker:
-
-```sh
-./bin/ti-cli ir-build --target x86_64  os_bump.ti -o os_bump_x64
-./bin/ti-cli ir-build --target arm64   os_bump.ti -o os_bump_arm64
-./bin/ti-cli ir-build --target riscv64 os_bump.ti -o os_bump_rv64
-```
-
-- **Compile-time capability gate:** When `titanium.toml` is present, `ti-cli build` and `ti-cli ir-build` automatically run `ti-cap` and block compilation on unauthorized `fs`/`net`/`shell`/`env` calls.
-- **Bare-metal OS intrinsics:** `mmap_alloc`, `mem_read64`, and `mem_write64` lower directly to kernel syscalls (`SYS_mmap`, raw 64-bit loads/stores) on x86-64, ARM64, and RISC-V 64.
-- **Verified example:** `os_bump.ti` is a pure-Titanium page-backed bump allocator (8-byte alignment, OOM guard, O(1) reset), verified on both x86-64 and real ARM64 Termux hardware.

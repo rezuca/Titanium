@@ -461,6 +461,48 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
         return ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 11, 0, -1, -1, -1, 0, ln, "struct_decl")
     }
 
+    if k == 1 and t == "enum" {
+        let mut ep = p + 1
+        let mut ename = ""
+        if ep < tlen { ename = svec_get(tk_t, ep) ep += 1 }
+        while ep < tlen and svec_get(tk_t, ep) != "{" { ep += 1 }
+        if ep < tlen { ep += 1 }
+        let mut head = -1
+        let mut tail = -1
+        let mut tag = 0
+        while ep < tlen and svec_get(tk_t, ep) != "}" {
+            let ek = vec_get(tk_k, ep)
+            let et = svec_get(tk_t, ep)
+            if ek == 1 {
+                let mut is_payload = 0
+                ep += 1
+                if ep < tlen and svec_get(tk_t, ep) == "(" {
+                    is_payload = 1
+                    ep += 1
+                    while ep < tlen and svec_get(tk_t, ep) != ")" { ep += 1 }
+                    if ep < tlen { ep += 1 }
+                }
+                if ep < tlen and svec_get(tk_t, ep) == "=" {
+                    ep += 1
+                    if ep < tlen and vec_get(tk_k, ep) == 2 {
+                        tag = parse_int(svec_get(tk_t, ep))
+                        ep += 1
+                    }
+                }
+                let lit = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 1, tag, -1, -1, -1, 1, ln, int_to_str(tag))
+                let decl = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 5, is_payload, lit, -1, -1, 0, ln, et)
+                if head < 0 { head = decl } else { vec_set(nnext, tail, decl) }
+                tail = decl
+                tag += 1
+            } else {
+                ep += 1
+            }
+        }
+        if ep < tlen { ep += 1 }
+        vec_set(pos_b, 0, ep)
+        return ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 11, 0, head, -1, -1, 0, ln, "enum_decl")
+    }
+
     if k == 1 and t == "match" {
         vec_set(pos_b, 0, p + 1)
         let scr_e = parse_or(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext)
@@ -471,13 +513,20 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
         }
         let mut pat_nodes = vec_new()
         let mut body_nodes = vec_new()
+        let mut bind_names = svec_new()
         let mut wild_body = -1
         while vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) != "}" {
             let ap = vec_get(pos_b, 0)
             let is_wild = svec_get(tk_t, ap) == "_"
             let mut pat_e = -1
+            let mut bname = ""
             if is_wild {
                 vec_set(pos_b, 0, ap + 1)
+            } else if ap + 3 < tlen and vec_get(tk_k, ap) == 1 and svec_get(tk_t, ap + 1) == "(" and vec_get(tk_k, ap + 2) == 1 and svec_get(tk_t, ap + 3) == ")" {
+                let pname = svec_get(tk_t, ap)
+                bname = svec_get(tk_t, ap + 2)
+                pat_e = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 3, 0, -1, -1, -1, 0, ln, pname)
+                vec_set(pos_b, 0, ap + 4)
             } else {
                 pat_e = parse_or(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext)
             }
@@ -491,7 +540,7 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
                 bnode = parse_stmt(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext)
             }
             if is_wild { wild_body = bnode }
-            else { vec_push(pat_nodes, pat_e) vec_push(body_nodes, bnode) }
+            else { vec_push(pat_nodes, pat_e) vec_push(body_nodes, bnode) svec_push(bind_names, bname) }
             if vec_get(pos_b, 0) < tlen and svec_get(tk_t, vec_get(pos_b, 0)) == "," {
                 vec_set(pos_b, 0, vec_get(pos_b, 0) + 1)
             }
@@ -502,9 +551,33 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
         let mut chain = wild_body
         let mut mi = vec_len(pat_nodes) - 1
         while mi >= 0 {
-            let mv = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 3, 0, -1, -1, -1, 0, ln, tmp_m)
-            let cond_m = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, mv, vec_get(pat_nodes, mi), -1, 3, ln, "==")
-            chain = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 12, 0, cond_m, vec_get(body_nodes, mi), chain, 0, ln, "if")
+            let bn = svec_get(bind_names, mi)
+            let pn = vec_get(pat_nodes, mi)
+            let mut b_arm = vec_get(body_nodes, mi)
+            let mut cond_m = -1
+            if len(bn) > 0 {
+                // Tagged payload enum: tag = ((__m % 256) + 256) % 256, payload = (__m - tag) / 256
+                let mv1 = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 3, 0, -1, -1, -1, 0, ln, tmp_m)
+                let c256a = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 1, 256, -1, -1, -1, 1, ln, "256")
+                let m1 = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, mv1, c256a, -1, 1, ln, "%")
+                let c256b = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 1, 256, -1, -1, -1, 1, ln, "256")
+                let a1 = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, m1, c256b, -1, 1, ln, "+")
+                let c256c = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 1, 256, -1, -1, -1, 1, ln, "256")
+                let tag_e = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, a1, c256c, -1, 1, ln, "%")
+                cond_m = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, tag_e, pn, -1, 3, ln, "==")
+                let mv2 = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 3, 0, -1, -1, -1, 0, ln, tmp_m)
+                let pn2 = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 3, 0, -1, -1, -1, 0, ln, svec_get(ntext, pn))
+                let sub_e = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, mv2, pn2, -1, 1, ln, "-")
+                let c256d = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 1, 256, -1, -1, -1, 1, ln, "256")
+                let pay_e = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, sub_e, c256d, -1, 1, ln, "/")
+                let bind_let = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 5, 0, pay_e, -1, -1, 1, ln, bn)
+                vec_set(nnext, bind_let, b_arm)
+                b_arm = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 11, 0, bind_let, -1, -1, 0, ln, "")
+            } else {
+                let mv = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 3, 0, -1, -1, -1, 0, ln, tmp_m)
+                cond_m = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, mv, pn, -1, 3, ln, "==")
+            }
+            chain = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 12, 0, cond_m, b_arm, chain, 0, ln, "if")
             mi -= 1
         }
         if chain >= 0 { vec_set(nnext, init_m, chain) }
@@ -797,9 +870,14 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
         return out_t
     }
     if k == 5 or k == 6 {
+        let ann = vec_get(ntype, id)
         let vt = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        if ann != 0 and vt != 0 and ann != vt {
+            print("error[TypeError] (line " + int_to_str(ln) + "): type mismatch for '" + txt + "' (expected " + type_name(ann) + ", found " + type_name(vt) + ")")
+            vec_set(errs, 0, vec_get(errs, 0) + 1)
+        }
         let mut ft = vt
-        if ft == 0 { ft = vec_get(ntype, id) }
+        if ann != 0 { ft = ann }
         vec_set(ntype, id, ft)
         let sc = vec_get(sym_t, 0) + 1
         vec_set(sym_t, 0, sc)
@@ -1058,6 +1136,50 @@ fn lower_node(id: int, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, nextra: Vec,
         return r
     }
     if k == 4 {
+        if txt == "and" {
+            let lr = lower_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
+            let lf = vec_get(lbl_ctr, 0) + 1
+            vec_set(lbl_ctr, 0, lf)
+            let le = vec_get(lbl_ctr, 0) + 1
+            vec_set(lbl_ctr, 0, le)
+            let scv = "__sc_" + int_to_str(lf)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 21, 0, lr, lf, "L" + int_to_str(lf))
+            let rr = lower_node(vec_get(nright, id), nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 5, 0, rr, 0, scv)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 20, 0, le, 0, "L" + int_to_str(le))
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 19, 0, lf, 0, "L" + int_to_str(lf))
+            let zr = vec_get(reg_ctr, 0)
+            vec_set(reg_ctr, 0, zr + 1)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 3, zr, 0, 0, "")
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 5, 0, zr, 0, scv)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 19, 0, le, 0, "L" + int_to_str(le))
+            let dst = vec_get(reg_ctr, 0)
+            vec_set(reg_ctr, 0, dst + 1)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 4, dst, 0, 0, scv)
+            return dst
+        }
+        if txt == "or" {
+            let lr = lower_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
+            let lrh = vec_get(lbl_ctr, 0) + 1
+            vec_set(lbl_ctr, 0, lrh)
+            let le = vec_get(lbl_ctr, 0) + 1
+            vec_set(lbl_ctr, 0, le)
+            let scv = "__sc_" + int_to_str(lrh)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 21, 0, lr, lrh, "L" + int_to_str(lrh))
+            let onr = vec_get(reg_ctr, 0)
+            vec_set(reg_ctr, 0, onr + 1)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 3, onr, 1, 0, "")
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 5, 0, onr, 0, scv)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 20, 0, le, 0, "L" + int_to_str(le))
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 19, 0, lrh, 0, "L" + int_to_str(lrh))
+            let rr = lower_node(vec_get(nright, id), nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 5, 0, rr, 0, scv)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 19, 0, le, 0, "L" + int_to_str(le))
+            let dst = vec_get(reg_ctr, 0)
+            vec_set(reg_ctr, 0, dst + 1)
+            ir_emit(ir_op, ir_dst, ir_a, ir_b, ir_s, 4, dst, 0, 0, scv)
+            return dst
+        }
         let lr = lower_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
         let rr = lower_node(vec_get(nright, id), nk, nval, nleft, nright, nextra, nnext, ntext, ir_op, ir_dst, ir_a, ir_b, ir_s, reg_ctr, lbl_ctr)
         let dst = vec_get(reg_ctr, 0)
@@ -1859,6 +1981,11 @@ fn run_ir_vm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, prog_arg
             } else if s == "char_at" and a == 2 {
                 vec_set(reg_t, rb + d, 1)
                 vec_set(reg_i, rb + d, char_at(svec_get(arg_s, ab), vec_get(arg_i, ab + 1)))
+            } else if s == "streq" and a == 2 {
+                let mut eq = 0
+                if svec_get(arg_s, ab) == svec_get(arg_s, ab + 1) { eq = 1 }
+                vec_set(reg_t, rb + d, 1)
+                vec_set(reg_i, rb + d, eq)
             } else if s == "chr" and a == 1 {
                 vec_set(reg_t, rb + d, 2)
                 svec_set(reg_s, rb + d, chr(vec_get(arg_i, ab)))
@@ -1993,6 +2120,782 @@ fn opt_reset_regs(reg_ck: Vec, limit: int) {
         vec_set(reg_ck, i, 0)
         i += 1
     }
+}
+
+
+// Pass 4: Leaf function inlining (non-recursive, branch-free, <= 16 instrs, <= 4 params)
+fn opt_inline_leaf(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n <= 0 { return 0 }
+
+    let mut fn_name = svec_new()
+    let mut fn_st = vec_new()
+    let mut fn_en = vec_new()
+    let mut fn_pc = vec_new()
+    let mut fn_ok = vec_new()
+    let mut fn_cnt = 0
+
+    let mut i = 1
+    while i <= n {
+        if vec_get(ir_op, i) == 22 {
+            let fname = svec_get(ir_s, i)
+            let pc = vec_get(ir_a, i)
+            let st = i + 1
+            let mut en = st
+            while en <= n and vec_get(ir_op, en) != 23 { en += 1 }
+            let blen = en - st
+            let mut ok = 1
+            if blen <= 0 or blen > 16 or pc > 4 { ok = 0 }
+            let mut ret_cnt = 0
+            let mut last_op = 0
+            let mut j = st
+            while j < en {
+                let jo = vec_get(ir_op, j)
+                if jo == 19 or jo == 20 or jo == 21 or jo == 26 or jo == 11 or jo == 2 { ok = 0 }
+                if jo == 12 {
+                    ret_cnt += 1
+                    if vec_get(ir_a, j) < 0 { ok = 0 }
+                }
+                last_op = jo
+                j += 1
+            }
+            if ret_cnt != 1 or last_op != 12 { ok = 0 }
+            svec_push(fn_name, fname)
+            vec_push(fn_st, st)
+            vec_push(fn_en, en)
+            vec_push(fn_pc, pc)
+            vec_push(fn_ok, ok)
+            fn_cnt += 1
+            i = en + 1
+        } else {
+            i += 1
+        }
+    }
+    if fn_cnt == 0 { return 0 }
+
+    // Find max virtual register currently used so cloned regs never collide
+    let mut max_r = 0
+    let mut mr = 1
+    while mr <= n {
+        let od = vec_get(ir_dst, mr)
+        let oa = vec_get(ir_a, mr)
+        let ob = vec_get(ir_b, mr)
+        let mo = vec_get(ir_op, mr)
+        if (mo == 1 or mo == 2 or mo == 3 or mo == 4 or mo == 26 or (mo >= 6 and mo <= 10) or (mo >= 13 and mo <= 18) or mo == 28 or mo == 29 or mo == 30) and od > max_r and od < 250 { max_r = od }
+        if (mo == 5 or mo == 11 or mo == 12 or mo == 21 or mo == 25 or mo == 30 or (mo >= 6 and mo <= 10) or (mo >= 13 and mo <= 18) or mo == 28 or mo == 29) and oa > max_r and oa < 250 { max_r = oa }
+        if ((mo >= 6 and mo <= 10) or (mo >= 13 and mo <= 18) or mo == 28 or mo == 29) and ob > max_r and ob < 250 { max_r = ob }
+        mr += 1
+    }
+
+    let mut out_op = vec_new()
+    let mut out_dst = vec_new()
+    let mut out_a = vec_new()
+    let mut out_b = vec_new()
+    let mut out_s = svec_new()
+    vec_push(out_op, 0); vec_push(out_dst, 0); vec_push(out_a, 0); vec_push(out_b, 0); svec_push(out_s, "")
+
+    let mut inlined = 0
+    let mut uid = 0
+    let mut k = 1
+    while k <= n {
+        // Check if k starts an ARG..CALL sequence targeting an inlinable leaf function
+        let mut matched_fi = -1
+        let mut arg_end = k
+        let mut argc = 0
+        if vec_get(ir_op, k) == 25 {
+            while arg_end <= n and vec_get(ir_op, arg_end) == 25 and argc < 4 {
+                arg_end += 1
+                argc += 1
+            }
+            if arg_end <= n and vec_get(ir_op, arg_end) == 26 {
+                let cname = svec_get(ir_s, arg_end)
+                let call_argc = vec_get(ir_a, arg_end)
+                if call_argc == argc {
+                    let mut fi = 0
+                    while fi < fn_cnt {
+                        if vec_get(fn_ok, fi) == 1 and svec_get(fn_name, fi) == cname and vec_get(fn_pc, fi) == argc {
+                            matched_fi = fi
+                        }
+                        fi += 1
+                    }
+                }
+            }
+        } else if vec_get(ir_op, k) == 26 and vec_get(ir_a, k) == 0 {
+            let cname = svec_get(ir_s, k)
+            let mut fi = 0
+            while fi < fn_cnt {
+                if vec_get(fn_ok, fi) == 1 and svec_get(fn_name, fi) == cname and vec_get(fn_pc, fi) == 0 {
+                    matched_fi = fi
+                    arg_end = k
+                    argc = 0
+                }
+                fi += 1
+            }
+        }
+
+        if matched_fi >= 0 and max_r + 24 < 245 {
+            let st = vec_get(fn_st, matched_fi)
+            let en = vec_get(fn_en, matched_fi)
+            let call_dst = vec_get(ir_dst, arg_end)
+            let base_r = max_r + 1
+            let mut local_max = base_r
+
+            // Collect param names from PARAM instructions inside leaf fn
+            let mut pnames = svec_new()
+            let mut p_idx = 0
+            let mut pi = st
+            while pi < en {
+                if vec_get(ir_op, pi) == 24 {
+                    svec_push(pnames, svec_get(ir_s, pi))
+                    // Emit STORE __inl_<uid>_<p_idx>, r_arg
+                    let arg_reg = vec_get(ir_a, k + p_idx)
+                    vec_push(out_op, 5); vec_push(out_dst, 0); vec_push(out_a, arg_reg); vec_push(out_b, 0)
+                    svec_push(out_s, "__inl_" + int_to_str(uid) + "_" + int_to_str(p_idx))
+                    p_idx += 1
+                }
+                pi += 1
+            }
+
+            // Clone leaf body with shifted registers & renamed params
+            let mut bi = st
+            while bi < en {
+                let bop = vec_get(ir_op, bi)
+                let bd = vec_get(ir_dst, bi)
+                let ba = vec_get(ir_a, bi)
+                let bb = vec_get(ir_b, bi)
+                let bs = svec_get(ir_s, bi)
+                if bop == 24 {
+                    // skip PARAM
+                } else if bop == 12 {
+                    // Replace RET ba with: CONST_INT r_zero, 0; ADD call_dst, ba+base_r, r_zero
+                    let r_zero = local_max + 1
+                    local_max = r_zero
+                    vec_push(out_op, 1); vec_push(out_dst, r_zero); vec_push(out_a, 0); vec_push(out_b, 0); svec_push(out_s, "")
+                    vec_push(out_op, 6); vec_push(out_dst, call_dst); vec_push(out_a, ba + base_r); vec_push(out_b, r_zero); svec_push(out_s, "")
+                } else {
+                    let mut nd = bd
+                    let mut na = ba
+                    let mut nb = bb
+                    let mut ns = bs
+                    if bop == 1 or bop == 3 or bop == 4 {
+                        nd = bd + base_r
+                        if nd > local_max { local_max = nd }
+                    } else if bop == 5 {
+                        na = ba + base_r
+                    } else if (bop >= 6 and bop <= 10) or (bop >= 13 and bop <= 18) or bop == 28 or bop == 29 {
+                        nd = bd + base_r; na = ba + base_r; nb = bb + base_r
+                        if nd > local_max { local_max = nd }
+                    } else if bop == 30 {
+                        nd = bd + base_r; na = ba + base_r
+                        if nd > local_max { local_max = nd }
+                    }
+                    if bop == 4 or bop == 5 {
+                        let mut pm = 0
+                        while pm < p_idx {
+                            if svec_get(pnames, pm) == bs {
+                                ns = "__inl_" + int_to_str(uid) + "_" + int_to_str(pm)
+                            }
+                            pm += 1
+                        }
+                    }
+                    vec_push(out_op, bop); vec_push(out_dst, nd); vec_push(out_a, na); vec_push(out_b, nb); svec_push(out_s, ns)
+                }
+                bi += 1
+            }
+
+            max_r = local_max
+            uid += 1
+            inlined += 1
+            k = arg_end + 1
+        } else {
+            vec_push(out_op, vec_get(ir_op, k))
+            vec_push(out_dst, vec_get(ir_dst, k))
+            vec_push(out_a, vec_get(ir_a, k))
+            vec_push(out_b, vec_get(ir_b, k))
+            svec_push(out_s, svec_get(ir_s, k))
+            k += 1
+        }
+    }
+
+    if inlined > 0 {
+        let new_n = vec_len(out_op) - 1
+        vec_set(ir_op, 0, new_n)
+        let mut wi = 1
+        while wi <= new_n {
+            if wi < vec_len(ir_op) {
+                vec_set(ir_op, wi, vec_get(out_op, wi))
+                vec_set(ir_dst, wi, vec_get(out_dst, wi))
+                vec_set(ir_a, wi, vec_get(out_a, wi))
+                vec_set(ir_b, wi, vec_get(out_b, wi))
+                svec_set(ir_s, wi, svec_get(out_s, wi))
+            } else {
+                vec_push(ir_op, vec_get(out_op, wi))
+                vec_push(ir_dst, vec_get(out_dst, wi))
+                vec_push(ir_a, vec_get(out_a, wi))
+                vec_push(ir_b, vec_get(out_b, wi))
+                svec_push(ir_s, svec_get(out_s, wi))
+            }
+            wi += 1
+        }
+    }
+    return inlined
+}
+
+// Pass 5: Loop-Invariant Code Motion (LICM)
+// Hoists single-def pure CONST_INT/CONST_BOOL instructions out of natural backward loops.
+fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n < 3 { return 0 }
+
+    let mut lbl_pos = vec_new()
+    let mut lk = 0
+    while lk < 1024 { vec_push(lbl_pos, 0) lk += 1 }
+    let mut li = 1
+    while li <= n {
+        if vec_get(ir_op, li) == 19 {
+            let lid = vec_get(ir_a, li)
+            if lid >= 0 and lid < 1024 { vec_set(lbl_pos, lid, li) }
+        }
+        li += 1
+    }
+
+    let mut hoisted = 0
+    let mut ji = 1
+    while ji <= n {
+        if vec_get(ir_op, ji) == 20 {
+            let tid = vec_get(ir_a, ji)
+            let mut lpos = 0
+            if tid >= 0 and tid < 1024 { lpos = vec_get(lbl_pos, tid) }
+            if lpos > 0 and lpos < ji {
+                // Count defs per reg inside (lpos, ji)
+                let mut defs = vec_new()
+                let mut dk = 0
+                while dk < 256 { vec_push(defs, 0) dk += 1 }
+                let mut has_call_or_fn = false
+                let mut bi = lpos + 1
+                while bi < ji {
+                    let bop = vec_get(ir_op, bi)
+                    if bop == 22 or bop == 23 { has_call_or_fn = true }
+                    if bop == 1 or bop == 2 or bop == 3 or bop == 4 or bop == 26 or (bop >= 6 and bop <= 10) or (bop >= 13 and bop <= 18) or bop == 28 or bop == 29 or bop == 30 {
+                        let bd = vec_get(ir_dst, bi)
+                        if bd >= 0 and bd < 256 { vec_set(defs, bd, vec_get(defs, bd) + 1) }
+                    }
+                    bi += 1
+                }
+                if !has_call_or_fn {
+                    // Collect hoistable indices
+                    let mut h_idx = vec_new()
+                    let mut hi = lpos + 1
+                    while hi < ji {
+                        let hop = vec_get(ir_op, hi)
+                        let hd = vec_get(ir_dst, hi)
+                        if (hop == 1 or hop == 3) and hd >= 0 and hd < 256 and vec_get(defs, hd) == 1 {
+                            vec_push(h_idx, hi)
+                        }
+                        hi += 1
+                    }
+                    let hcnt = vec_len(h_idx)
+                    if hcnt > 0 {
+                        // Rebuild slice [lpos .. ji-1] with hoisted instrs placed before lpos
+                        let mut h_op = vec_new()
+                        let mut h_dst = vec_new()
+                        let mut h_a = vec_new()
+                        let mut h_b = vec_new()
+                        let mut h_s = svec_new()
+                        let mut m = 0
+                        while m < hcnt {
+                            let idx = vec_get(h_idx, m)
+                            vec_push(h_op, vec_get(ir_op, idx))
+                            vec_push(h_dst, vec_get(ir_dst, idx))
+                            vec_push(h_a, vec_get(ir_a, idx))
+                            vec_push(h_b, vec_get(ir_b, idx))
+                            svec_push(h_s, svec_get(ir_s, idx))
+                            m += 1
+                        }
+                        let mut b_op = vec_new()
+                        let mut b_dst = vec_new()
+                        let mut b_a = vec_new()
+                        let mut b_b = vec_new()
+                        let mut b_s = svec_new()
+                        let mut ci = lpos
+                        while ci < ji {
+                            let mut is_h = false
+                            let mut hm = 0
+                            while hm < hcnt {
+                                if vec_get(h_idx, hm) == ci { is_h = true }
+                                hm += 1
+                            }
+                            if !is_h {
+                                vec_push(b_op, vec_get(ir_op, ci))
+                                vec_push(b_dst, vec_get(ir_dst, ci))
+                                vec_push(b_a, vec_get(ir_a, ci))
+                                vec_push(b_b, vec_get(ir_b, ci))
+                                svec_push(b_s, svec_get(ir_s, ci))
+                            }
+                            ci += 1
+                        }
+                        let mut wp = lpos
+                        let mut mm = 0
+                        while mm < hcnt {
+                            vec_set(ir_op, wp, vec_get(h_op, mm))
+                            vec_set(ir_dst, wp, vec_get(h_dst, mm))
+                            vec_set(ir_a, wp, vec_get(h_a, mm))
+                            vec_set(ir_b, wp, vec_get(h_b, mm))
+                            svec_set(ir_s, wp, svec_get(h_s, mm))
+                            wp += 1
+                            mm += 1
+                        }
+                        let mut bm = 0
+                        while bm < vec_len(b_op) {
+                            vec_set(ir_op, wp, vec_get(b_op, bm))
+                            vec_set(ir_dst, wp, vec_get(b_dst, bm))
+                            vec_set(ir_a, wp, vec_get(b_a, bm))
+                            vec_set(ir_b, wp, vec_get(b_b, bm))
+                            svec_set(ir_s, wp, svec_get(b_s, bm))
+                            wp += 1
+                            bm += 1
+                        }
+                        hoisted += hcnt
+                        // Refresh label position after hoisting
+                        vec_set(lbl_pos, tid, lpos + hcnt)
+                    }
+                }
+            }
+        }
+        ji += 1
+    }
+    return hoisted
+}
+
+fn opt_dce(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n <= 0 { return 0 }
+    let mut keep = vec_new()
+    vec_push(keep, 0)
+    let mut dead = false
+    let mut removed = 0
+    let mut i = 1
+    while i <= n {
+        let op = vec_get(ir_op, i)
+        if op == 19 or op == 22 or op == 23 {
+            dead = false
+            vec_push(keep, 1)
+        } else if dead {
+            vec_push(keep, 0)
+            removed += 1
+        } else {
+            vec_push(keep, 1)
+            if op == 12 or op == 20 or op == 27 {
+                dead = true
+            }
+        }
+        i += 1
+    }
+    if removed == 0 { return 0 }
+    let mut wr = 0
+    let mut rd = 1
+    while rd <= n {
+        if vec_get(keep, rd) == 1 {
+            wr += 1
+            if wr != rd {
+                vec_set(ir_op, wr, vec_get(ir_op, rd))
+                vec_set(ir_dst, wr, vec_get(ir_dst, rd))
+                vec_set(ir_a, wr, vec_get(ir_a, rd))
+                vec_set(ir_b, wr, vec_get(ir_b, rd))
+                svec_set(ir_s, wr, svec_get(ir_s, rd))
+            }
+        }
+        rd += 1
+    }
+    vec_set(ir_op, 0, wr)
+    return removed
+}
+
+fn opt_cse(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n <= 0 { return 0 }
+    let mut e_op = vec_new()
+    let mut e_a = vec_new()
+    let mut e_b = vec_new()
+    let mut e_dst = vec_new()
+    let mut e_s = svec_new()
+    let mut map_from = vec_new()
+    let mut map_to = vec_new()
+    let mut saved = 0
+    let mut i = 1
+    while i <= n {
+        let op = vec_get(ir_op, i)
+        // Control-flow / call barrier clears CSE table
+        if op == 19 or op == 20 or op == 21 or op == 22 or op == 23 or op == 26 or op == 12 or op == 27 {
+            e_op = vec_new()
+            e_a = vec_new()
+            e_b = vec_new()
+            e_dst = vec_new()
+            e_s = svec_new()
+            map_from = vec_new()
+            map_to = vec_new()
+            i += 1
+            continue
+        }
+        // Remap source operands using current CSE equivalences
+        let mut a = vec_get(ir_a, i)
+        let mut b = vec_get(ir_b, i)
+        let is_bin = (op >= 6 and op <= 10) or (op >= 13 and op <= 18) or op == 28 or op == 29
+        let is_un = op == 5 or op == 11 or op == 25 or op == 30
+        if is_bin or is_un {
+            let mut mi = vec_len(map_from) - 1
+            while mi >= 0 {
+                if vec_get(map_from, mi) == a { a = vec_get(map_to, mi) break }
+                mi -= 1
+            }
+            vec_set(ir_a, i, a)
+        }
+        if is_bin {
+            let mut mi2 = vec_len(map_from) - 1
+            while mi2 >= 0 {
+                if vec_get(map_from, mi2) == b { b = vec_get(map_to, mi2) break }
+                mi2 -= 1
+            }
+            vec_set(ir_b, i, b)
+        }
+        // Targeted STORE invalidation: only drop cached LOAD for the stored variable
+        if op == 5 {
+            let sv = svec_get(ir_s, i)
+            let mut vi = 0
+            while vi < vec_len(e_op) {
+                if vec_get(e_op, vi) == 4 and svec_get(e_s, vi) == sv {
+                    vec_set(e_op, vi, -1)
+                }
+                vi += 1
+            }
+            i += 1
+            continue
+        }
+        // Local LOAD forwarding inside basic block
+        if op == 4 {
+            let d = vec_get(ir_dst, i)
+            let lv = svec_get(ir_s, i)
+            let mut match_dst = -1
+            let mut ei = 0
+            while ei < vec_len(e_op) {
+                if vec_get(e_op, ei) == 4 and svec_get(e_s, ei) == lv {
+                    match_dst = vec_get(e_dst, ei)
+                    break
+                }
+                ei += 1
+            }
+            if match_dst >= 0 and match_dst != d {
+                vec_push(map_from, d)
+                vec_push(map_to, match_dst)
+                saved += 1
+            } else {
+                vec_push(e_op, 4)
+                vec_push(e_a, 0)
+                vec_push(e_b, 0)
+                vec_push(e_dst, d)
+                svec_push(e_s, lv)
+            }
+            i += 1
+            continue
+        }
+        // Check pure ops for duplicate computation in current basic block
+        let is_pure = op == 1 or op == 3 or is_bin or op == 30
+        if is_pure {
+            let d = vec_get(ir_dst, i)
+            let mut match_dst = -1
+            let mut ei = 0
+            while ei < vec_len(e_op) {
+                if vec_get(e_op, ei) == op and vec_get(e_a, ei) == a and (not is_bin or vec_get(e_b, ei) == b) {
+                    match_dst = vec_get(e_dst, ei)
+                    break
+                }
+                ei += 1
+            }
+            if match_dst >= 0 and match_dst != d {
+                vec_push(map_from, d)
+                vec_push(map_to, match_dst)
+                saved += 1
+            } else {
+                let mut vi = 0
+                while vi < vec_len(e_op) {
+                    if vec_get(e_dst, vi) == d or (vec_get(e_op, vi) != 1 and vec_get(e_op, vi) != 3 and vec_get(e_op, vi) != 4 and (vec_get(e_a, vi) == d or vec_get(e_b, vi) == d)) {
+                        vec_set(e_op, vi, -1)
+                    }
+                    vi += 1
+                }
+                vec_push(e_op, op)
+                vec_push(e_a, a)
+                vec_push(e_b, b)
+                vec_push(e_dst, d)
+                svec_push(e_s, "")
+            }
+        }
+        i += 1
+    }
+    return saved
+}
+
+fn opt_tco(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n <= 0 { return 0 }
+    let mut out_op = vec_new()
+    let mut out_dst = vec_new()
+    let mut out_a = vec_new()
+    let mut out_b = vec_new()
+    let mut out_s = svec_new()
+    vec_push(out_op, 0)
+    vec_push(out_dst, 0)
+    vec_push(out_a, 0)
+    vec_push(out_b, 0)
+    svec_push(out_s, "")
+
+    let mut tco_count = 0
+    let mut cur_fn = ""
+    let mut cur_nparams = 0
+    let mut cur_pnames = svec_new()
+    let mut cur_lbl = ""
+    let mut lbl_emitted = false
+    let mut max_reg = 0
+    let mut max_lbl = 0
+    let mut mr = 1
+    while mr <= n {
+        if vec_get(ir_dst, mr) > max_reg { max_reg = vec_get(ir_dst, mr) }
+        let mop = vec_get(ir_op, mr)
+        if mop == 19 or mop == 20 {
+            if vec_get(ir_a, mr) > max_lbl { max_lbl = vec_get(ir_a, mr) }
+        } else if mop == 21 {
+            if vec_get(ir_b, mr) > max_lbl { max_lbl = vec_get(ir_b, mr) }
+        }
+        mr += 1
+    }
+    let mut scratch = max_reg + 8
+    let mut cur_lid = max_lbl + 1
+
+    let mut i = 1
+    while i <= n {
+        let op = vec_get(ir_op, i)
+        let d = vec_get(ir_dst, i)
+        let a = vec_get(ir_a, i)
+        let b = vec_get(ir_b, i)
+        let s = svec_get(ir_s, i)
+        if op == 22 {
+            cur_fn = s
+            cur_nparams = a
+            cur_pnames = svec_new()
+            cur_lbl = "__tco_" + cur_fn
+            max_lbl += 1
+            cur_lid = max_lbl
+            lbl_emitted = false
+            // Pre-scan whether this function has any self-tail-call
+            let mut has_tco = false
+            let mut sc = i + 1
+            while sc <= n and vec_get(ir_op, sc) != 23 {
+                if vec_get(ir_op, sc) == 26 and svec_get(ir_s, sc) == cur_fn and vec_get(ir_a, sc) == cur_nparams and sc + 1 <= n and vec_get(ir_op, sc + 1) == 12 and vec_get(ir_a, sc + 1) == vec_get(ir_dst, sc) {
+                    // Check preceding contiguous ARG instructions
+                    let mut ok_args = cur_nparams <= 6
+                    let mut ak = 1
+                    while ak <= cur_nparams and ok_args {
+                        if sc - ak < 1 or vec_get(ir_op, sc - ak) != 25 { ok_args = false }
+                        ak += 1
+                    }
+                    if ok_args { has_tco = true }
+                }
+                sc += 1
+            }
+            vec_push(out_op, op); vec_push(out_dst, d); vec_push(out_a, a); vec_push(out_b, b); svec_push(out_s, s)
+            if not has_tco { cur_fn = "" }
+            i += 1
+            continue
+        }
+        if op == 23 {
+            cur_fn = ""
+            lbl_emitted = false
+            vec_push(out_op, op); vec_push(out_dst, d); vec_push(out_a, a); vec_push(out_b, b); svec_push(out_s, s)
+            i += 1
+            continue
+        }
+        if len(cur_fn) > 0 and op == 24 {
+            svec_push(cur_pnames, s)
+            vec_push(out_op, op); vec_push(out_dst, d); vec_push(out_a, a); vec_push(out_b, b); svec_push(out_s, s)
+            if not lbl_emitted and svec_len(cur_pnames) == cur_nparams {
+                vec_push(out_op, 19); vec_push(out_dst, 0); vec_push(out_a, cur_lid); vec_push(out_b, 0); svec_push(out_s, cur_lbl)
+                lbl_emitted = true
+            }
+            i += 1
+            continue
+        }
+        if len(cur_fn) > 0 and cur_nparams == 0 and not lbl_emitted {
+            vec_push(out_op, 19); vec_push(out_dst, 0); vec_push(out_a, cur_lid); vec_push(out_b, 0); svec_push(out_s, cur_lbl)
+            lbl_emitted = true
+        }
+        // Check for tail-call sequence starting at i: ARG*k, CALL rd, cur_fn, k, RET rd
+        if len(cur_fn) > 0 and lbl_emitted and i + cur_nparams + 1 <= n {
+            let call_idx = i + cur_nparams
+            let ret_idx = call_idx + 1
+            let mut matched = vec_get(ir_op, call_idx) == 26 and svec_get(ir_s, call_idx) == cur_fn and vec_get(ir_a, call_idx) == cur_nparams and vec_get(ir_op, ret_idx) == 12 and vec_get(ir_a, ret_idx) == vec_get(ir_dst, call_idx)
+            let mut ak = 0
+            while ak < cur_nparams and matched {
+                if vec_get(ir_op, i + ak) != 25 { matched = false }
+                ak += 1
+            }
+            if matched {
+                // Snapshot all args into temp slots to prevent aliasing (e.g. gcd(b, a % b))
+                let mut k1 = 0
+                while k1 < cur_nparams {
+                    let arg_r = vec_get(ir_a, i + k1)
+                    vec_push(out_op, 5); vec_push(out_dst, 0); vec_push(out_a, arg_r); vec_push(out_b, 0); svec_push(out_s, "__tco_t" + int_to_str(k1))
+                    k1 += 1
+                }
+                let mut k2 = 0
+                while k2 < cur_nparams {
+                    let pn = svec_get(cur_pnames, k2)
+                    let tr = scratch + k2
+                    vec_push(out_op, 4); vec_push(out_dst, tr); vec_push(out_a, 0); vec_push(out_b, 0); svec_push(out_s, "__tco_t" + int_to_str(k2))
+                    vec_push(out_op, 5); vec_push(out_dst, 0); vec_push(out_a, tr); vec_push(out_b, 0); svec_push(out_s, pn)
+                    k2 += 1
+                }
+                vec_push(out_op, 20); vec_push(out_dst, 0); vec_push(out_a, cur_lid); vec_push(out_b, 0); svec_push(out_s, cur_lbl)
+                tco_count += 1
+                i = ret_idx + 1
+                continue
+            }
+        }
+        vec_push(out_op, op); vec_push(out_dst, d); vec_push(out_a, a); vec_push(out_b, b); svec_push(out_s, s)
+        i += 1
+    }
+    if tco_count == 0 { return 0 }
+    let out_n = vec_len(out_op) - 1
+    vec_set(ir_op, 0, out_n)
+    let mut wi = 1
+    while wi <= out_n {
+        if wi < vec_len(ir_op) {
+            vec_set(ir_op, wi, vec_get(out_op, wi))
+            vec_set(ir_dst, wi, vec_get(out_dst, wi))
+            vec_set(ir_a, wi, vec_get(out_a, wi))
+            vec_set(ir_b, wi, vec_get(out_b, wi))
+            svec_set(ir_s, wi, svec_get(out_s, wi))
+        }
+        wi += 1
+    }
+    return tco_count
+}
+
+fn rewrite_payload_calls(nid: int, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntype: Vec, nline: Vec, ntext: SVec, pv_names: SVec, pv_tags: Vec, pv_n: int) {
+    if nid < 0 { return }
+    let k = vec_get(nk, nid)
+    if k == 16 and vec_get(nval, nid) == 1 {
+        let nm = svec_get(ntext, nid)
+        let mut pi = 0
+        while pi < pv_n {
+            if svec_get(pv_names, pi) == nm {
+                let tag = vec_get(pv_tags, pi)
+                let arg = vec_get(nleft, nid)
+                rewrite_payload_calls(arg, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+                let ln = vec_get(nline, nid)
+                let c256 = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 1, 256, -1, -1, -1, 1, ln, "256")
+                let mul_n = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 4, 0, arg, c256, -1, 1, ln, "*")
+                let ctag = ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, 1, tag, -1, -1, -1, 1, ln, int_to_str(tag))
+                vec_set(nk, nid, 4)
+                vec_set(nval, nid, 0)
+                vec_set(nleft, nid, mul_n)
+                vec_set(nright, nid, ctag)
+                vec_set(nextra, nid, -1)
+                vec_set(ntype, nid, 1)
+                svec_set(ntext, nid, "+")
+                rewrite_payload_calls(vec_get(nnext, nid), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+                return
+            }
+            pi += 1
+        }
+    }
+    rewrite_payload_calls(vec_get(nleft, nid), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+    rewrite_payload_calls(vec_get(nright, nid), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+    rewrite_payload_calls(vec_get(nextra, nid), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+    rewrite_payload_calls(vec_get(nnext, nid), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+}
+
+fn collect_enum_variants(nid: int, nk: Vec, nleft: Vec, nright: Vec, nnext: Vec, ntext: SVec) -> str {
+    if nid < 0 { return "" }
+    let mut acc = ""
+    if vec_get(nk, nid) == 11 and svec_get(ntext, nid) == "enum_decl" {
+        let mut cur = vec_get(nleft, nid)
+        while cur >= 0 {
+            if vec_get(nk, cur) == 5 {
+                let vn = svec_get(ntext, cur)
+                if len(vn) > 0 { acc = acc + vn + "|" }
+            }
+            cur = vec_get(nnext, cur)
+        }
+    }
+    let k = vec_get(nk, nid)
+    if k == 14 or k == 12 {
+        acc = acc + collect_enum_variants(vec_get(nright, nid), nk, nleft, nright, nnext, ntext)
+    }
+    acc = acc + collect_enum_variants(vec_get(nnext, nid), nk, nleft, nright, nnext, ntext)
+    return acc
+}
+
+fn check_match_exhaust(nid: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntext: SVec, nline: Vec, enum_vars: str) {
+    if nid < 0 { return }
+    if vec_get(nk, nid) == 11 and svec_get(ntext, nid) == "match" {
+        let init_m = vec_get(nleft, nid)
+        if init_m >= 0 {
+            let mut chain = vec_get(nnext, init_m)
+            let mut covered = "|"
+            let mut has_wild = false
+            while chain >= 0 and vec_get(nk, chain) == 12 and svec_get(ntext, chain) == "if" {
+                let cond = vec_get(nleft, chain)
+                if cond >= 0 and vec_get(nk, cond) == 4 {
+                    let rhs = vec_get(nright, cond)
+                    if rhs >= 0 and vec_get(nk, rhs) == 3 {
+                        covered = covered + svec_get(ntext, rhs) + "|"
+                    }
+                }
+                let els = vec_get(nextra, chain)
+                if els >= 0 and not (vec_get(nk, els) == 12 and svec_get(ntext, els) == "if") {
+                    has_wild = true
+                    break
+                }
+                chain = els
+            }
+            if not has_wild and len(enum_vars) > 1 {
+                let mut matched_any = false
+                let en = len(enum_vars)
+                let mut p = 1
+                while p < en {
+                    let mut e = p
+                    while e < en and char_at(enum_vars, e) != 124 { e += 1 }
+                    if e > p {
+                        let ev = substr(enum_vars, p, e - p)
+                        if str_contains(covered, "|" + ev + "|") { matched_any = true }
+                    }
+                    p = e + 1
+                }
+                if matched_any {
+                    let mut p2 = 1
+                    while p2 < en {
+                        let mut e2 = p2
+                        while e2 < en and char_at(enum_vars, e2) != 124 { e2 += 1 }
+                        if e2 > p2 {
+                            let ev2 = substr(enum_vars, p2, e2 - p2)
+                            if not str_contains(covered, "|" + ev2 + "|") {
+                                print("warning[NonExhaustiveMatch]: line " + int_to_str(vec_get(nline, nid)) + ": match missing enum variant '" + ev2 + "' (add arm or '_' wildcard)")
+                            }
+                        }
+                        p2 = e2 + 1
+                    }
+                }
+            }
+        }
+    }
+    let k = vec_get(nk, nid)
+    if k == 14 {
+        check_match_exhaust(vec_get(nright, nid), nk, nleft, nright, nextra, nnext, ntext, nline, enum_vars)
+    } else if k == 12 {
+        check_match_exhaust(vec_get(nright, nid), nk, nleft, nright, nextra, nnext, ntext, nline, enum_vars)
+        check_match_exhaust(vec_get(nextra, nid), nk, nleft, nright, nextra, nnext, ntext, nline, enum_vars)
+    }
+    check_match_exhaust(vec_get(nnext, nid), nk, nleft, nright, nextra, nnext, ntext, nline, enum_vars)
 }
 
 fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: Vec) {
@@ -2253,8 +3156,17 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
         rd += 1
     }
     vec_set(ir_op, 0, wr)
+    let dce_rm = opt_dce(ir_op, ir_dst, ir_a, ir_b, ir_s)
+    let cse_rm = opt_cse(ir_op, ir_dst, ir_a, ir_b, ir_s)
+    let tco_rm = opt_tco(ir_op, ir_dst, ir_a, ir_b, ir_s)
+    let inl = opt_inline_leaf(ir_op, ir_dst, ir_a, ir_b, ir_s)
+    let hoi = opt_licm(ir_op, ir_dst, ir_a, ir_b, ir_s)
     vec_set(opt_stats, 0, folds)
-    vec_set(opt_stats, 1, dead_removed)
+    vec_set(opt_stats, 1, dead_removed + dce_rm)
+    vec_set(opt_stats, 2, inl)
+    vec_set(opt_stats, 3, hoi)
+    vec_set(opt_stats, 4, tco_rm)
+    vec_set(opt_stats, 5, cse_rm)
 }
 
 
@@ -2766,13 +3678,56 @@ if args_len() < 2 {
         }
     }
 
+    // Collect payload enum constructors and rewrite Variant(expr) -> expr * 256 + tag
+    let mut pv_names = svec_new()
+    let mut pv_tags = vec_new()
+    let mut pv_n = 0
+    let mut pv_errs = 0
+    let mut pvi = 0
+    while pvi < vec_len(roots) {
+        let rn = vec_get(roots, pvi)
+        if vec_get(nk, rn) == 11 and svec_get(ntext, rn) == "enum_decl" {
+            let mut dc = vec_get(nleft, rn)
+            while dc >= 0 {
+                if vec_get(nk, dc) == 5 and vec_get(nval, dc) == 1 {
+                    let litn = vec_get(nleft, dc)
+                    if litn >= 0 {
+                        let ptag = vec_get(nval, litn)
+                        if ptag < 0 or ptag >= 256 {
+                            print("error[EnumTagError] (line " + int_to_str(vec_get(nline, dc)) + "): payload enum variant '" + svec_get(ntext, dc) + "' tag " + int_to_str(ptag) + " out of range (must be 0..255)")
+                            pv_errs += 1
+                        } else {
+                            svec_push(pv_names, svec_get(ntext, dc))
+                            vec_push(pv_tags, ptag)
+                            pv_n += 1
+                        }
+                    }
+                }
+                dc = vec_get(nnext, dc)
+            }
+        }
+        pvi += 1
+    }
+    if pv_n > 0 {
+        let mut rfi = 0
+        while rfi < vec_len(fn_roots) {
+            rewrite_payload_calls(vec_get(fn_roots, rfi), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+            rfi += 1
+        }
+        let mut rri = 0
+        while rri < vec_len(roots) {
+            rewrite_payload_calls(vec_get(roots, rri), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, pv_names, pv_tags, pv_n)
+            rri += 1
+        }
+    }
+
     // Type inference + constant folding
     let mut sym_n = svec_new()
     let mut sym_t = vec_new()
     let mut sy = 0
     while sy < 4096 { svec_push(sym_n, "") vec_push(sym_t, 0) sy += 1 }
     let mut errs = vec_new()
-    vec_push(errs, 0)
+    vec_push(errs, pv_errs)
     let mut stats = vec_new()
     vec_push(stats, 0)
 
@@ -2798,6 +3753,7 @@ if args_len() < 2 {
     }
     if vec_get(errs, 0) > 0 {
         print("ti-ir aborted:", vec_get(errs, 0), "error(s)")
+        exit(1)
     } else {
         let mut ff = 0
         while ff < vec_len(fn_roots) {
@@ -2808,6 +3764,24 @@ if args_len() < 2 {
         while fi < vec_len(roots) {
             fold_node(vec_get(roots, fi), nk, nval, nleft, nright, nextra, nnext, ntype, stats, ntext)
             fi += 1
+        }
+
+        // Exhaustive enum match check (emits warning[NonExhaustiveMatch])
+        let mut enum_vars = "|"
+        let mut evi = 0
+        while evi < vec_len(roots) {
+            enum_vars = enum_vars + collect_enum_variants(vec_get(roots, evi), nk, nleft, nright, nnext, ntext)
+            evi += 1
+        }
+        let mut efi = 0
+        while efi < vec_len(fn_roots) {
+            check_match_exhaust(vec_get(fn_roots, efi), nk, nleft, nright, nextra, nnext, ntext, nline, enum_vars)
+            efi += 1
+        }
+        let mut eri = 0
+        while eri < vec_len(roots) {
+            check_match_exhaust(vec_get(roots, eri), nk, nleft, nright, nextra, nnext, ntext, nline, enum_vars)
+            eri += 1
         }
 
         // Pre-allocated IR pool
@@ -2857,14 +3831,37 @@ if args_len() < 2 {
         let mut opt_stats = vec_new()
         vec_push(opt_stats, 0)
         vec_push(opt_stats, 0)
+        vec_push(opt_stats, 0)
+        vec_push(opt_stats, 0)
+        vec_push(opt_stats, 0)
+        vec_push(opt_stats, 0)
         if do_opt {
             opt_ir(ir_op, ir_dst, ir_a, ir_b, ir_s, opt_stats)
         }
-        print("--- Titanium IR (" + int_to_str(vec_get(ir_op, 0)) + " instrs, " + int_to_str(vec_get(stats, 0)) + " ast-folded, " + int_to_str(vec_get(opt_stats, 0)) + " opt-folded, " + int_to_str(vec_get(opt_stats, 1)) + " dead-removed) ---")
+        print("--- Titanium IR (" + int_to_str(vec_get(ir_op, 0)) + " instrs, " + int_to_str(vec_get(stats, 0)) + " ast-folded, " + int_to_str(vec_get(opt_stats, 0)) + " opt-folded, " + int_to_str(vec_get(opt_stats, 1)) + " dead-removed, " + int_to_str(vec_get(opt_stats, 2)) + " inlined, " + int_to_str(vec_get(opt_stats, 3)) + " hoisted, " + int_to_str(vec_get(opt_stats, 4)) + " tco, " + int_to_str(vec_get(opt_stats, 5)) + " cse) ---")
         dump_ir(ir_op, ir_dst, ir_a, ir_b, ir_s)
 
         if len(tib_out) > 0 {
             save_tib(tib_out, ir_op, ir_dst, ir_a, ir_b, ir_s)
+            let mut tl_buf = "SRC|" + path + "\n"
+            let mut tl_p = 0
+            let mut tl_ln = 1
+            while tl_p <= sn {
+                let mut tl_e = tl_p
+                while tl_e < sn and char_at(src, tl_e) != 10 { tl_e += 1 }
+                let mut tl_s = tl_p
+                while tl_s < tl_e and (char_at(src, tl_s) == 32 or char_at(src, tl_s) == 9) { tl_s += 1 }
+                if tl_s < tl_e {
+                    let fc = char_at(src, tl_s)
+                    let is_cmt = fc == 47 and tl_s + 1 < tl_e and char_at(src, tl_s + 1) == 47
+                    if not is_cmt and fc != 125 {
+                        tl_buf = tl_buf + "L|" + int_to_str(tl_ln) + "\n"
+                    }
+                }
+                tl_p = tl_e + 1
+                tl_ln += 1
+            }
+            fs_write(tib_out + ".tiline", tl_buf)
             print("Saved Titanium bytecode: " + tib_out + " (" + int_to_str(vec_get(ir_op, 0)) + " instrs)")
         }
 

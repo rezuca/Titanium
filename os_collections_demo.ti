@@ -1,0 +1,61 @@
+import "std_os.ti"
+
+// 1. Dynamic growable Vec (starts at cap=4, doubles 4 -> 8 -> 16)
+let v = os_vec_new(4)
+let mut i = 1
+while i <= 10 {
+    let _ = os_vec_push(v, i * 10)
+    i += 1
+}
+let mut vsum = 0
+let mut j = 0
+while j < os_vec_len(v) {
+    vsum += os_vec_get(v, j)
+    j += 1
+}
+let vcap = os_vec_cap(v)
+let vpop = os_vec_pop(v)
+
+// 2. Ring buffer FIFO with wrap-around
+let q = os_ring_new(4)
+let _ = os_ring_push(q, 10)
+let _ = os_ring_push(q, 20)
+let _ = os_ring_push(q, 30)
+let _ = os_ring_push(q, 40)
+let qfull = os_ring_push(q, 50)
+let qp1 = os_ring_pop(q)
+let qp2 = os_ring_pop(q)
+let _ = os_ring_push(q, 50)
+let qp3 = os_ring_pop(q)
+
+// 3. Arena-backed struct (3 fields)
+let a = arena_init(4096)
+let s = os_struct_new(a, 3)
+let _ = os_field_set(s, 0, 7)
+let _ = os_field_set(s, 1, 13)
+let _ = os_field_set(s, 2, 21)
+let ssum = os_field_get(s, 0) + os_field_get(s, 1) + os_field_get(s, 2)
+
+print("Titanium std_os (Unified IR)")
+print(vsum)
+print(vcap)
+print(vpop)
+print(qfull)
+print(qp1)
+print(qp2)
+print(qp3)
+print(ssum)
+
+// 4. Bare-metal open-addressing HashMap (int -> int)
+let m = os_map_new(16)
+let _ = os_map_set(m, 101, 420)
+let _ = os_map_set(m, 202, 840)
+let _ = os_map_set(m, 101, 999)
+let mv1 = os_map_get(m, 101, -1)
+let mv2 = os_map_get(m, 202, -1)
+let mv_miss = os_map_get(m, 303, -1)
+let mlen = os_map_len(m)
+print(mv1)
+print(mv2)
+print(mv_miss)
+print(mlen)

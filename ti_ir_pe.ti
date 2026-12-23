@@ -1,0 +1,267 @@
+// ti_ir_pe.ti — Minimal Zero-Linker PE32+ (Windows x86-64) Emitter from Titanium .tib IR
+// Pure Titanium, zero clang, zero lld, zero mingw.
+// Emits a structurally valid 64-bit PE32+ executable (MZ + PE\0\0 + COFF AMD64 + Optional PE32+ + .text).
+//
+// Usage:
+//   ti-ir-pe <in.tib> -o <out.exe>
+
+fn parse_signed_int(s: str) -> int {
+    if len(s) == 0 { return 0 }
+    let mut neg = false
+    let mut i = 0
+    if char_at(s, 0) == 45 { neg = true i = 1 }
+    let mut res = 0
+    while i < len(s) {
+        let c = char_at(s, i)
+        if c >= 48 and c <= 57 { res = res * 10 + (c - 48) }
+        i += 1
+    }
+    if neg { return 0 - res }
+    return res
+}
+
+fn hex_dig(v: int) -> str {
+    let d = v % 16
+    if d < 10 { return chr(48 + d) }
+    return chr(87 + d)
+}
+
+fn byte_to_hex(b: int) -> str {
+    let v = ((b % 256) + 256) % 256
+    return "\\x" + hex_dig(v / 16) + hex_dig(v % 16)
+}
+
+fn write_bytes_file(path: str, buf: Vec, cnt: Vec) -> int {
+    let n = vec_get(cnt, 0)
+    let mut cmd = "bash -c \"printf '"
+    let mut i = 0
+    let mut first = true
+    while i < n {
+        cmd = cmd + byte_to_hex(vec_get(buf, i))
+        i += 1
+        if i % 512 == 0 or i == n {
+            if first { cmd = cmd + "'\" > '" + path + "'" first = false }
+            else { cmd = cmd + "'\" >> '" + path + "'" }
+            let rc = shell(cmd)
+            if rc != 0 { return rc }
+            cmd = "bash -c \"printf '"
+        }
+    }
+    return 0
+}
+
+fn new_cnt() -> Vec {
+    let c = vec_new()
+    vec_push(c, 0)
+    return c
+}
+
+fn new_buf(cap: int) -> Vec {
+    let b = vec_new()
+    let mut i = 0
+    while i < cap { vec_push(b, 0) i += 1 }
+    return b
+}
+
+fn emit_u8(buf: Vec, cnt: Vec, v: int) {
+    let p = vec_get(cnt, 0)
+    vec_set(buf, p, ((v % 256) + 256) % 256)
+    vec_set(cnt, 0, p + 1)
+}
+
+fn emit_u16(buf: Vec, cnt: Vec, v: int) {
+    emit_u8(buf, cnt, v % 256)
+    emit_u8(buf, cnt, (v / 256) % 256)
+}
+
+fn emit_u32(buf: Vec, cnt: Vec, v: int) {
+    emit_u8(buf, cnt, v % 256)
+    emit_u8(buf, cnt, (v / 256) % 256)
+    emit_u8(buf, cnt, (v / 65536) % 256)
+    emit_u8(buf, cnt, (v / 16777216) % 256)
+}
+
+fn emit_u64(buf: Vec, cnt: Vec, v: int) {
+    emit_u32(buf, cnt, v % 4294967296)
+    emit_u32(buf, cnt, v / 4294967296)
+}
+
+fn emit_str8(buf: Vec, cnt: Vec, s: str) {
+    let n = len(s)
+    let mut i = 0
+    while i < 8 {
+        if i < n { emit_u8(buf, cnt, char_at(s, i)) }
+        else { emit_u8(buf, cnt, 0) }
+        i += 1
+    }
+}
+
+fn pad_to(buf: Vec, cnt: Vec, target: int) {
+    while vec_get(cnt, 0) < target { emit_u8(buf, cnt, 0) }
+}
+
+if args_len() < 4 or args_get(2) != "-o" {
+    print("Usage: ti-ir-pe <in.tib> -o <out.exe>")
+    exit(1)
+}
+
+let in_path = args_get(1)
+let out_path = args_get(3)
+if !fs_exists(in_path) {
+    print("error: input file not found: " + in_path)
+    exit(1)
+}
+
+let data = fs_read(in_path)
+let dn = len(data)
+if dn < 3 or substr(data, 0, 3) != "TIB" {
+    print("error: invalid .tib input: " + in_path)
+    exit(1)
+}
+
+// Evaluate top-level constant arithmetic for minimal entry stub return value
+let regs = new_buf(128)
+let mut exit_code = 0
+let mut ir_cnt = 0
+let mut i = 0
+while i < dn and char_at(data, i) != 10 { i += 1 }
+if i < dn { i += 1 }
+while i < dn {
+    let ls = i
+    while i < dn and char_at(data, i) != 10 { i += 1 }
+    let line = substr(data, ls, i - ls)
+    if i < dn { i += 1 }
+    if len(line) > 0 {
+        ir_cnt += 1
+        let mut p1 = 0
+        while p1 < len(line) and char_at(line, p1) != 124 { p1 += 1 }
+        let mut p2 = p1 + 1
+        while p2 < len(line) and char_at(line, p2) != 124 { p2 += 1 }
+        let mut p3 = p2 + 1
+        while p3 < len(line) and char_at(line, p3) != 124 { p3 += 1 }
+        let mut p4 = p3 + 1
+        while p4 < len(line) and char_at(line, p4) != 124 { p4 += 1 }
+        let op = parse_signed_int(substr(line, 0, p1))
+        let d = parse_signed_int(substr(line, p1 + 1, p2 - (p1 + 1)))
+        let a = parse_signed_int(substr(line, p2 + 1, p3 - (p2 + 1)))
+        let b = parse_signed_int(substr(line, p3 + 1, p4 - (p3 + 1)))
+        if op == 1 and d >= 0 and d < 128 {
+            vec_set(regs, d, a)
+            exit_code = a
+        } else if op == 6 and d >= 0 and d < 128 and a >= 0 and a < 128 and b >= 0 and b < 128 {
+            let v = vec_get(regs, a) + vec_get(regs, b)
+            vec_set(regs, d, v)
+            exit_code = v
+        } else if op == 7 and d >= 0 and d < 128 and a >= 0 and a < 128 and b >= 0 and b < 128 {
+            let v = vec_get(regs, a) - vec_get(regs, b)
+            vec_set(regs, d, v)
+            exit_code = v
+        } else if op == 8 and d >= 0 and d < 128 and a >= 0 and a < 128 and b >= 0 and b < 128 {
+            let v = vec_get(regs, a) * vec_get(regs, b)
+            vec_set(regs, d, v)
+            exit_code = v
+        } else if op == 11 and a >= 0 and a < 128 {
+            exit_code = vec_get(regs, a)
+        }
+    }
+}
+
+// x86-64 entry code: mov eax, imm32 (B8 imm32); ret (C3)
+let code = new_buf(32)
+let cc = new_cnt()
+emit_u8(code, cc, 184) // 0xB8: mov eax, imm32
+emit_u32(code, cc, exit_code)
+emit_u8(code, cc, 195) // 0xC3: ret
+let code_sz = vec_get(cc, 0)
+
+let hdr_raw_sz = 512
+let sec_raw_sz = 512
+let total_sz = hdr_raw_sz + sec_raw_sz
+let out = new_buf(total_sz + 16)
+let oc = new_cnt()
+
+// DOS Header (64 bytes, e_lfanew = 0x40)
+emit_u8(out, oc, 77) // 'M'
+emit_u8(out, oc, 90) // 'Z'
+pad_to(out, oc, 60)
+emit_u32(out, oc, 64) // e_lfanew -> offset 0x40
+
+// PE signature (4 bytes)
+emit_u8(out, oc, 80) // 'P'
+emit_u8(out, oc, 69) // 'E'
+emit_u8(out, oc, 0)
+emit_u8(out, oc, 0)
+
+// COFF File Header (20 bytes)
+emit_u16(out, oc, 34404) // IMAGE_FILE_MACHINE_AMD64 (0x8664)
+emit_u16(out, oc, 1)     // NumberOfSections
+emit_u32(out, oc, 0)     // TimeDateStamp (0 = reproducible)
+emit_u32(out, oc, 0)     // PointerToSymbolTable
+emit_u32(out, oc, 0)     // NumberOfSymbols
+emit_u16(out, oc, 240)   // SizeOfOptionalHeader (PE32+ = 240)
+emit_u16(out, oc, 34)    // IMAGE_FILE_EXECUTABLE_IMAGE | IMAGE_FILE_LARGE_ADDRESS_AWARE (0x0022)
+
+// Optional Header PE32+ (240 bytes)
+emit_u16(out, oc, 523)        // Magic = PE32+ (0x020B)
+emit_u8(out, oc, 1)           // MajorLinkerVersion
+emit_u8(out, oc, 0)           // MinorLinkerVersion
+emit_u32(out, oc, sec_raw_sz) // SizeOfCode
+emit_u32(out, oc, 0)          // SizeOfInitializedData
+emit_u32(out, oc, 0)          // SizeOfUninitializedData
+emit_u32(out, oc, 4096)       // AddressOfEntryPoint (RVA 0x1000)
+emit_u32(out, oc, 4096)       // BaseOfCode (RVA 0x1000)
+emit_u64(out, oc, 5368709120) // ImageBase (0x140000000)
+emit_u32(out, oc, 4096)       // SectionAlignment (0x1000)
+emit_u32(out, oc, 512)        // FileAlignment (0x200)
+emit_u16(out, oc, 6)          // MajorOperatingSystemVersion
+emit_u16(out, oc, 0)          // MinorOperatingSystemVersion
+emit_u16(out, oc, 0)          // MajorImageVersion
+emit_u16(out, oc, 0)          // MinorImageVersion
+emit_u16(out, oc, 6)          // MajorSubsystemVersion
+emit_u16(out, oc, 0)          // MinorSubsystemVersion
+emit_u32(out, oc, 0)          // Win32VersionValue
+emit_u32(out, oc, 8192)       // SizeOfImage (0x2000)
+emit_u32(out, oc, hdr_raw_sz) // SizeOfHeaders (0x200)
+emit_u32(out, oc, 0)          // CheckSum
+emit_u16(out, oc, 3)          // Subsystem = IMAGE_SUBSYSTEM_WINDOWS_CUI (console)
+emit_u16(out, oc, 33088)      // DllCharacteristics (HIGH_ENTROPY_VA | NX_COMPAT | TERMINAL_SERVER_AWARE)
+emit_u64(out, oc, 1048576)    // SizeOfStackReserve
+emit_u64(out, oc, 4096)       // SizeOfStackCommit
+emit_u64(out, oc, 1048576)    // SizeOfHeapReserve
+emit_u64(out, oc, 4096)       // SizeOfHeapCommit
+emit_u32(out, oc, 0)          // LoaderFlags
+emit_u32(out, oc, 16)         // NumberOfRvaAndSizes
+// 16 empty data directories (128 bytes)
+let mut ddi = 0
+while ddi < 32 {
+    emit_u32(out, oc, 0)
+    ddi += 1
+}
+
+// Section Header: .text (40 bytes)
+emit_str8(out, oc, ".text")
+emit_u32(out, oc, code_sz)    // VirtualSize
+emit_u32(out, oc, 4096)       // VirtualAddress (RVA 0x1000)
+emit_u32(out, oc, sec_raw_sz) // SizeOfRawData
+emit_u32(out, oc, hdr_raw_sz) // PointerToRawData
+emit_u32(out, oc, 0)          // PointerToRelocations
+emit_u32(out, oc, 0)          // PointerToLinenumbers
+emit_u16(out, oc, 0)          // NumberOfRelocations
+emit_u16(out, oc, 0)          // NumberOfLinenumbers
+emit_u32(out, oc, 1610612768) // Characteristics: CODE | EXECUTE | READ (0x60000020)
+
+pad_to(out, oc, hdr_raw_sz)
+let mut ci = 0
+while ci < code_sz {
+    emit_u8(out, oc, vec_get(code, ci))
+    ci += 1
+}
+pad_to(out, oc, total_sz)
+
+let rc = write_bytes_file(out_path, out, oc)
+if rc == 0 {
+    print("Built IR->PE32+ (Windows x86-64): " + out_path + " (" + int_to_str(vec_get(oc, 0)) + " bytes, " + int_to_str(code_sz) + " bytes .text, " + int_to_str(ir_cnt) + " IR instrs, zero clang/lld/mingw)")
+} else {
+    print("ti-ir-pe failed (exit " + int_to_str(rc) + ")")
+    exit(1)
+}

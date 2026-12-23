@@ -11,16 +11,21 @@ echo "[3/7] Building Titanium Engine (ti_ir.ti)..."
 echo "[4/7] Building unified CLI driver & REPL (ti_cli.ti, ti_repl.ti)..."
 ./bin/titanium build ti_cli.ti -o bin/ti-cli
 ./bin/titanium build ti_repl.ti -o bin/ti-repl
-echo "[5/7] Building ELF64 & unified IR backends (x86-64, ARM64 & RISC-V 64)..."
+echo "[5/7] Building ELF64 & unified IR backends (x86-64, ARM64, RISC-V 64 & WASM)..."
 ./bin/titanium build ti_elf.ti -o bin/ti-elf
 ./bin/titanium build ti_arm64_elf.ti -o bin/ti-arm64-elf
 ./bin/titanium build ti_ir_x64.ti -o bin/ti-ir-x64
 ./bin/titanium build ti_ir_arm64.ti -o bin/ti-ir-arm64
 ./bin/titanium build ti_ir_riscv64.ti -o bin/ti-ir-riscv64
-echo "[6/7] Building LSP, package manager & capability auditor (ti_lsp.ti, ti_pkg.ti, ti_cap.ti)..."
+./bin/titanium build ti_ir_wasm.ti -o bin/ti-ir-wasm
+./bin/titanium build ti_ir_macho.ti -o bin/ti-ir-macho
+./bin/titanium build ti_ir_pe.ti -o bin/ti-ir-pe
+echo "[6/7] Building LSP, pkg, capability, doc & NLL tools (ti_lsp, ti_pkg, ti_cap, ti_doc, ti_nll)..."
 ./bin/titanium build ti_lsp.ti -o bin/ti-lsp
 ./bin/titanium build ti_pkg.ti -o bin/ti-pkg
 ./bin/titanium build ti_cap.ti -o bin/ti-cap
+./bin/titanium build ti_doc.ti -o bin/ti-doc
+./bin/titanium build ti_nll.ti -o bin/ti-nll
 echo "[7/7] Running Titanium test suites & differential checks..."
 ./bin/ti-cli run run_engine_tests.ti
 ./bin/titanium build run_tests.ti -o bin/ti-tests && ./bin/ti-tests

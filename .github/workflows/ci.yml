@@ -2,19 +2,35 @@ name: Titanium CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   pull_request:
+    branches: [ main ]
 
 jobs:
-  build-and-verify:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build full Titanium toolchain, run tests & differential parity
+      - name: Install QEMU user-mode emulators
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
+      - name: Build & test Titanium toolchain
         run: sh build.sh
-      - name: Run compiler fuzzer (456 adversarial runs)
+      - name: Run compiler fuzzer
         run: sh fuzz_test.sh
-      - name: Verify ARM64 ELF64 emission
+      - name: Execute bare-metal ELF64 across x86-64, ARM64 & RISC-V 64
         run: |
-          ./bin/ti-cli build --target arm64 diff_sample.ti -o /tmp/ti_ci_arm64.elf
-          test -s /tmp/ti_ci_arm64.elf
+          ./bin/ti-cli ir-build --target x86_64  os_collections_demo.ti -o /tmp/os_col_x64
+          ./bin/ti-cli ir-build --target arm64   os_collections_demo.ti -o /tmp/os_col_arm64
+          ./bin/ti-cli ir-build --target riscv64 os_collections_demo.ti -o /tmp/os_col_rv64
+          /tmp/os_col_x64 > /tmp/out_x64.txt
+          qemu-aarch64 /tmp/os_col_arm64 > /tmp/out_arm64.txt
+          qemu-riscv64 /tmp/os_col_rv64 > /tmp/out_rv64.txt
+          diff -u /tmp/out_x64.txt /tmp/out_arm64.txt
+          diff -u /tmp/out_x64.txt /tmp/out_rv64.txt
+          cat /tmp/out_x64.txt
+      - name: Verify Mach-O 64 and PE32+ emitters structurally
+        run: |
+          printf 'print(20 + 22)\n' > /tmp/ci_cross.ti
+          ./bin/ti-cli ir-build --target macho /tmp/ci_cross.ti -o /tmp/ci_cross.macho
+          ./bin/ti-cli ir-build --target pe    /tmp/ci_cross.ti -o /tmp/ci_cross.exe
+          test -s /tmp/ci_cross.macho && test -s /tmp/ci_cross.exe

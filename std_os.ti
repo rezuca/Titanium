@@ -1,0 +1,413 @@
+// Titanium Bare-Metal OS Standard Library (std_os.ti)
+// Zero C11, zero gcc, zero libc — runs directly on x86-64, ARM64, and RISC-V 64 via unified .tib IR.
+
+// --- Page-backed Arena (Bump Allocator) ---
+fn align8(n: int) -> int {
+    let rem = n % 8
+    if rem == 0 {
+        return n
+    }
+    return n + (8 - rem)
+}
+
+fn arena_init(cap: int) -> int {
+    let page = mmap_alloc(cap)
+    mem_write64(page + 0, page)
+    mem_write64(page + 8, 24)
+    mem_write64(page + 16, cap)
+    return page
+}
+
+fn arena_alloc(a: int, bytes: int) -> int {
+    let sz = align8(bytes)
+    let cur = mem_read64(a + 8)
+    let cap = mem_read64(a + 16)
+    if cur + sz > cap {
+        return 0
+    }
+    mem_write64(a + 8, cur + sz)
+    return a + cur
+}
+
+fn arena_used(a: int) -> int {
+    return mem_read64(a + 8)
+}
+
+fn arena_reset(a: int) -> int {
+    mem_write64(a + 8, 24)
+    return 0
+}
+
+// --- Bare-Metal Struct Allocator (N x 64-bit fields) ---
+fn os_struct_new(arena: int, field_count: int) -> int {
+    return arena_alloc(arena, field_count * 8)
+}
+
+fn os_field_get(obj: int, idx: int) -> int {
+    return mem_read64(obj + idx * 8)
+}
+
+fn os_field_set(obj: int, idx: int, val: int) -> int {
+    return mem_write64(obj + idx * 8, val)
+}
+
+// --- Dynamic Growable 64-bit Vec ([data_ptr, len, cap]) ---
+fn os_vec_new(init_cap: int) -> int {
+    let hdr = mmap_alloc(4096)
+    let mut cap = init_cap
+    if cap < 4 {
+        cap = 4
+    }
+    let data = mmap_alloc(cap * 8)
+    mem_write64(hdr + 0, data)
+    mem_write64(hdr + 8, 0)
+    mem_write64(hdr + 16, cap)
+    return hdr
+}
+
+fn os_vec_len(v: int) -> int {
+    return mem_read64(v + 8)
+}
+
+fn os_vec_cap(v: int) -> int {
+    return mem_read64(v + 16)
+}
+
+fn os_vec_get(v: int, idx: int) -> int {
+    let data = mem_read64(v + 0)
+    return mem_read64(data + idx * 8)
+}
+
+fn os_vec_set(v: int, idx: int, val: int) -> int {
+    let data = mem_read64(v + 0)
+    return mem_write64(data + idx * 8, val)
+}
+
+fn os_vec_push(v: int, val: int) -> int {
+    let mut data = mem_read64(v + 0)
+    let n = mem_read64(v + 8)
+    let cap = mem_read64(v + 16)
+    if n >= cap {
+        let new_cap = cap * 2
+        let new_data = mmap_alloc(new_cap * 8)
+        let mut i = 0
+        while i < n {
+            let item = mem_read64(data + i * 8)
+            mem_write64(new_data + i * 8, item)
+            i += 1
+        }
+        data = new_data
+        mem_write64(v + 0, data)
+        mem_write64(v + 16, new_cap)
+    }
+    mem_write64(data + n * 8, val)
+    mem_write64(v + 8, n + 1)
+    return n + 1
+}
+
+fn os_vec_pop(v: int) -> int {
+    let n = mem_read64(v + 8)
+    if n <= 0 {
+        return 0
+    }
+    let data = mem_read64(v + 0)
+    let next_n = n - 1
+    let val = mem_read64(data + next_n * 8)
+    mem_write64(v + 8, next_n)
+    return val
+}
+
+// --- Bare-Metal Ring Buffer / FIFO Queue ([head, tail, count, cap, data...]) ---
+fn os_ring_new(cap: int) -> int {
+    let page = mmap_alloc(32 + cap * 8)
+    mem_write64(page + 0, 0)
+    mem_write64(page + 8, 0)
+    mem_write64(page + 16, 0)
+    mem_write64(page + 24, cap)
+    return page
+}
+
+fn os_ring_len(r: int) -> int {
+    return mem_read64(r + 16)
+}
+
+fn os_ring_push(r: int, val: int) -> int {
+    let tail = mem_read64(r + 8)
+    let count = mem_read64(r + 16)
+    let cap = mem_read64(r + 24)
+    if count >= cap {
+        return 0
+    }
+    mem_write64(r + 32 + tail * 8, val)
+    mem_write64(r + 8, (tail + 1) % cap)
+    mem_write64(r + 16, count + 1)
+    return 1
+}
+
+fn os_ring_pop(r: int) -> int {
+    let head = mem_read64(r + 0)
+    let count = mem_read64(r + 16)
+    let cap = mem_read64(r + 24)
+    if count <= 0 {
+        return 0
+    }
+    let val = mem_read64(r + 32 + head * 8)
+    mem_write64(r + 0, (head + 1) % cap)
+    mem_write64(r + 16, count - 1)
+    return val
+}
+
+// --- Bare-Metal Open-Addressing HashMap (int -> int) ---
+// Header (16 bytes): [len, cap]
+// Entries start at offset 16, each 24 bytes: [state (0=empty,1=used), key, val]
+fn os_map_hash(key: int, cap: int) -> int {
+    let mut k = key
+    if k < 0 { k = 0 - k }
+    return (k * 2654435761) % cap
+}
+
+fn os_map_new(cap: int) -> int {
+    let mut c = cap
+    if c < 8 { c = 8 }
+    let page = mmap_alloc(16 + c * 24)
+    mem_write64(page + 0, 0)
+    mem_write64(page + 8, c)
+    return page
+}
+
+fn os_map_len(m: int) -> int {
+    return mem_read64(m + 0)
+}
+
+fn os_map_set(m: int, key: int, val: int) -> int {
+    let cap = mem_read64(m + 8)
+    let mut idx = os_map_hash(key, cap)
+    let mut probes = 0
+    while probes < cap {
+        let base = m + 16 + idx * 24
+        let state = mem_read64(base + 0)
+        if state == 0 {
+            mem_write64(base + 0, 1)
+            mem_write64(base + 8, key)
+            mem_write64(base + 16, val)
+            mem_write64(m + 0, mem_read64(m + 0) + 1)
+            return 1
+        }
+        let ek = mem_read64(base + 8)
+        if ek == key {
+            mem_write64(base + 16, val)
+            return 1
+        }
+        idx = (idx + 1) % cap
+        probes += 1
+    }
+    return 0
+}
+
+fn os_map_get(m: int, key: int, default_val: int) -> int {
+    let cap = mem_read64(m + 8)
+    let mut idx = os_map_hash(key, cap)
+    let mut probes = 0
+    while probes < cap {
+        let base = m + 16 + idx * 24
+        let state = mem_read64(base + 0)
+        if state == 0 {
+            return default_val
+        }
+        let ek = mem_read64(base + 8)
+        if ek == key {
+            return mem_read64(base + 16)
+        }
+        idx = (idx + 1) % cap
+        probes += 1
+    }
+    return default_val
+}
+
+// --- Byte-level Memory Helpers ---
+fn os_mem_zero(dst: int, n: int) -> int {
+    let mut i = 0
+    while i < n {
+        let _ = mem_write8(dst + i, 0)
+        i += 1
+    }
+    return 0
+}
+
+fn os_mem_copy(dst: int, src: int, n: int) -> int {
+    let mut i = 0
+    while i < n {
+        let b = mem_read8(src + i)
+        let _ = mem_write8(dst + i, b)
+        i += 1
+    }
+    return n
+}
+
+// --- Explicit OS Page Free (via SYS_munmap) ---
+fn os_vec_free(v: int) -> int {
+    let data = mem_read64(v + 0)
+    let cap = mem_read64(v + 16)
+    let _ = munmap(data, cap * 8)
+    return munmap(v, 4096)
+}
+
+fn os_map_free(m: int) -> int {
+    let cap = mem_read64(m + 8)
+    return munmap(m, 16 + cap * 24)
+}
+
+// --- Fixed-Size Slab / Free-List Allocator ---
+// Header (32 bytes): [slot_size, total_slots, used_slots, free_head_ptr]
+fn os_slab_new(slot_size: int, count: int) -> int {
+    let mut sz = align8(slot_size)
+    if sz < 8 { sz = 8 }
+    let page = mmap_alloc(32 + sz * count)
+    let mut i = 0
+    let mut head = 0
+    while i < count {
+        let ptr = page + 32 + i * sz
+        mem_write64(ptr, head)
+        head = ptr
+        i += 1
+    }
+    mem_write64(page + 0, sz)
+    mem_write64(page + 8, count)
+    mem_write64(page + 16, 0)
+    mem_write64(page + 24, head)
+    return page
+}
+
+fn os_slab_alloc(s: int) -> int {
+    let head = mem_read64(s + 24)
+    if head == 0 { return 0 }
+    let next = mem_read64(head)
+    mem_write64(s + 24, next)
+    mem_write64(s + 16, mem_read64(s + 16) + 1)
+    return head
+}
+
+fn os_slab_free(s: int, ptr: int) -> int {
+    if ptr == 0 { return 0 }
+    let head = mem_read64(s + 24)
+    mem_write64(ptr, head)
+    mem_write64(s + 24, ptr)
+    mem_write64(s + 16, mem_read64(s + 16) - 1)
+    return 1
+}
+
+fn os_slab_used(s: int) -> int {
+    return mem_read64(s + 16)
+}
+
+// --- In-Place Sort & Binary Search on os_vec ---
+fn os_sort(v: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 1
+    while i < n {
+        let key = os_vec_get(v, i)
+        let mut j = i - 1
+        let mut shifting = true
+        while shifting {
+            if j < 0 {
+                shifting = false
+            } else {
+                let cur = os_vec_get(v, j)
+                if cur > key {
+                    let _ = os_vec_set(v, j + 1, cur)
+                    j -= 1
+                } else {
+                    shifting = false
+                }
+            }
+        }
+        let _ = os_vec_set(v, j + 1, key)
+        i += 1
+    }
+    return 0
+}
+
+fn os_bsearch(v: int, target: int) -> int {
+    let mut lo = 0
+    let mut hi = os_vec_len(v) - 1
+    while lo <= hi {
+        let mid = (lo + hi) / 2
+        let mv = os_vec_get(v, mid)
+        if mv == target { return mid }
+        if mv < target { lo = mid + 1 }
+        else { hi = mid - 1 }
+    }
+    return -1
+}
+
+// --- Compact Byte Flag Set / Bitset ---
+fn os_bitset_new(len_bytes: int) -> int {
+    let page = mmap_alloc(len_bytes)
+    let _ = os_mem_zero(page, len_bytes)
+    return page
+}
+
+fn os_bitset_set(bs: int, idx: int, val: int) -> int {
+    return mem_write8(bs + idx, val)
+}
+
+fn os_bitset_get(bs: int, idx: int) -> int {
+    return mem_read8(bs + idx)
+}
+
+// --- Bump Arena Allocator (header: [base, cap, used]) ---
+fn os_arena_new(cap_bytes: int) -> int {
+    let hdr = mmap_alloc(24)
+    let buf = mmap_alloc(cap_bytes)
+    let _ = mem_write64(hdr, buf)
+    let _ = mem_write64(hdr + 8, cap_bytes)
+    let _ = mem_write64(hdr + 16, 0)
+    return hdr
+}
+
+fn os_arena_alloc(a: int, nbytes: int) -> int {
+    let base = mem_read64(a)
+    let cap = mem_read64(a + 8)
+    let used = mem_read64(a + 16)
+    let aligned = ((nbytes + 7) / 8) * 8
+    if used + aligned > cap { return 0 }
+    let _ = mem_write64(a + 16, used + aligned)
+    return base + used
+}
+
+fn os_arena_reset(a: int) -> int {
+    return mem_write64(a + 16, 0)
+}
+
+fn os_arena_used(a: int) -> int {
+    return mem_read64(a + 16)
+}
+
+// --- Freestanding Vector Insertion Sort ---
+fn os_vec_sort(v: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 1
+    while i < n {
+        let key = os_vec_get(v, i)
+        let mut j = i - 1
+        while j >= 0 {
+            let cur = os_vec_get(v, j)
+            if cur <= key { break }
+            let _ = os_vec_set(v, j + 1, cur)
+            j -= 1
+        }
+        let _ = os_vec_set(v, j + 1, key)
+        i += 1
+    }
+    return n
+}
+
+// --- Fixed-Length Byte Comparison ---
+fn os_mem_eq(a: int, b: int, n: int) -> int {
+    let mut i = 0
+    while i < n {
+        if mem_read8(a + i) != mem_read8(b + i) { return 0 }
+        i += 1
+    }
+    return 1
+}

@@ -1,12 +1,12 @@
 # Titanium Language Specification
 
-Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programming language designed for zero-dependency bootstrapping, dual-mode execution (`.tib` bytecode VM + direct native ELF64), compile-time memory safety, and capability-based security.
+Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programming language designed for zero-dependency bootstrapping, multi-target execution (`.tib` bytecode VM + direct native ELF64 + WebAssembly), compile-time memory safety, and capability-based security.
 
 ## 1. Design Guarantees
 - **Zero external toolchain required**: Bootstraps from a single C11 seed (`titanium.c`) with zero Python or LLVM dependencies.
-- **Stable core**: Existing valid `.ti` programs must continue to compile as new backends and optimizations are added.
-- **Single-command toolchain**: `ti-cli` drives `run`, `emit-tib`, `info`, `ir`, `build [--target x86_64|arm64]`, `check`, `fmt`, `lsp`, `pkg`, `cap`, and `test`.
-- **Default capability safety**: Ambient effects (`fs`, `net`, `shell`, `env`) are statically auditable and enforceable via `titanium.toml` `[capabilities]`.
+- **Stable core**: Existing valid `.ti` programs and 5-field `.tib` bytecode files remain backwards-compatible as new backends and optimizations are added.
+- **Single-command toolchain**: `ti-cli` drives `run`, `emit-tib`, `info`, `ir`, `build`, `ir-build [--target x86_64|arm64|riscv64|wasm] [--auto-drop]`, `check`, `fmt`, `lsp`, `doc`, `nll`, `pkg`, `cap`, and `test`.
+- **Default capability safety**: Ambient effects (`fs`, `net`, `shell`, `env`, `mem`, `io`) are statically auditable and enforceable globally or per-module via `[capabilities.<module>]` in `titanium.toml`.
 
 ## 2. Lexical Grammar & Tokens
 - **Comments**: Line comments begin with `//` and run to `\n`.
@@ -14,37 +14,49 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - **Literals**: Signed/unsigned decimal integers, double-quoted strings with escapes (`\n`, `\r`, `\t`, `\"`, `\\`), booleans (`true`, `false`).
 - **String interpolation**: `"{ident}"` inside double-quoted strings desugars to string concatenation; raw JSON objects remain untouched.
 - **Operators**: `+`, `-`, `*`, `/`, `%`, `=`, `+=`, `-=`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, `..`, `..=`, `->`, `=>`.
+- **Short-circuit semantics**: `and` and `or` lower to conditional branch jumps (`JZ`/`JMP`/`LABEL`) in `.tib` IR, so the right-hand operand is never evaluated when the left-hand operand determines the result.
 
-## 3. Types & Generics
+## 3. Types, Enums & Generics
 - **Core primitive types**: `int` (64-bit signed), `str`, `bool`.
 - **Collections & records**: `Vec`, `SVec`, `Map`, user-defined `struct` and `impl` blocks.
+- **Enums & `match`**: `enum Name { A, B(int), C = 10 }` lowers variants to integer tags; `match` checks arms with optional `_` wildcard and emits `warning[NonExhaustiveMatch]` if variants are omitted without a wildcard.
 - **Generics**: Functions declare type parameters with `fn name<T, U>(a: T, b: T) -> T`. Generic parameters unify at every call site; mismatches fail at compile time with `error[TypeError]`.
+- **Bare-metal string intrinsics**: `len(s)`, `char_at(s, i)`, and `streq(a, b)` lower inline across VM, x86-64, ARM64, RISC-V 64, and WebAssembly.
 
 ## 4. Bindings, Mutability, Ownership & Borrowing
 - `const` bindings are immutable. `let` bindings are immutable unless declared `let mut`. Reassigning an immutable binding fails with `error[MutabilityError]`.
 - `move x` transfers ownership; `drop(x)` releases `x`. Using a moved value or double-dropping fails with `error[OwnershipError]`.
 - `&x` creates a shared borrow; `&mut x` creates an exclusive mutable borrow. Taking `&mut` of a `const`, taking `&mut` while already borrowed, or mutating a borrowed binding fails with `error[BorrowError]`.
 - `defer` executes cleanup statements in LIFO order before function return.
+- **Non-lexical lifetimes (`ti-nll`)**: Tracks owned allocations (`mmap_alloc`, `os_vec_new`, `os_map_new`, `os_ring_new`, `os_slab_new`, `os_bitset_new`) to exact last-use line; `--emit <out.ti>` inserts cleanup calls automatically (wired into `ti-cli ir-build --auto-drop`).
 
 ## 5. Compile-Time Evaluation & Effects
 - `comptime <expr>` marks expressions for compile-time constant folding in the AST/IR pipeline.
-- Ambient effects are classified into four capability domains:
+- Ambient effects are classified into six capability domains:
   - `fs`: `fs_read`, `fs_write`, `fs_remove`, `fs_list_dir`, `fs_exists`
   - `net`: `http_get`, `http_post`
   - `shell`: `shell`
   - `env`: `env_get`
-- `ti-cap` rejects unpermitted calls with `error[CapabilityError]` when enforcing `--allow` or `[capabilities] allow = [...]`.
+  - `mem`: `mmap_alloc`, `munmap`, `mem_read64`, `mem_write64`, `mem_read8`, `mem_write8`
+  - `io`: `os_read`, `os_write`
+- `ti-cap` rejects unpermitted calls with `error[CapabilityError]` when enforcing `--allow` or `[capabilities]` / `[capabilities.<module>]`.
 
 ## 6. Intermediate Representation (`.tib`) & Backends
-- **Pipeline**: Lex -> SoA Typed AST -> Type Inference / Ownership / Borrow / Generic Unification -> Constant Folding -> 3AC IR -> Optimizer (propagation, dead-register elimination) -> Target Backend.
+- **Pipeline**: Lex -> SoA Typed AST -> Type Inference / Ownership / Borrow / Generic Unification / Exhaustiveness Check -> Constant Folding -> 3AC IR -> Optimizer -> Target Backend.
+- **Optimizer passes (`ti_ir.ti`)**: Constant folding, algebraic identities, unreachable/dead-code elimination (`opt_dce`), local basic-block CSE with `LOAD` forwarding (`opt_cse`), direct self-tail-call optimization (`opt_tco`), pure leaf inlining (`opt_inline_leaf`), and loop-invariant constant hoisting (`opt_licm`).
+- **Source-line sidecar (`.tiline`)**: Emitted alongside `.tib` (`SRC|<path>` + non-comment statement `L|<line>` rows) so DWARF v4 `.debug_line` maps directly to real `.ti` lines without altering the 5-field `.tib` format.
 - **Targets**:
-  1. **IR VM (`.tib`)**: Portable register-windowed bytecode (64 registers/frame, recursive calls).
+  1. **IR VM (`.tib`)**: Portable register-windowed bytecode (64 registers/frame, recursive & tail-call optimized).
   2. **C11 Native (`titanium`)**: Self-hosted ahead-of-time C11 backend (stage-1/stage-2 fixed point).
-  3. **Direct x86-64 ELF64 (`ti-elf`)**: Zero-linker runtime ELF64 machine code emitter (`if`/`else`, `while`, `/`, `%`, `print_int` syscall).
-  4. **Direct ARM64 ELF64 (`ti-arm64-elf`)**: Zero-linker runtime AArch64 (`EM_AARCH64=183`) ELF64 machine code emitter (`if`/`else`, `while`, `sdiv`/`msub`, `print_int` syscall).
+  3. **Unified IR -> x86-64 ELF64 (`ti-ir-x64`)**: Zero-linker, W^X split `PT_LOAD`, linear-scan regalloc, DWARF v4 `.debug_line`, `.symtab`/`.strtab`.
+  4. **Unified IR -> ARM64 ELF64 (`ti-ir-arm64`)**: Zero-linker AArch64 (`EM_AARCH64=183`), W^X split `PT_LOAD`, linear-scan regalloc, DWARF v4 `.debug_line`, `.symtab`/`.strtab`.
+  5. **Unified IR -> RISC-V 64 ELF64 (`ti-ir-riscv64`)**: Zero-linker RV64 (`EM_RISCV=243`), W^X split `PT_LOAD`, linear-scan regalloc, DWARF v4 `.debug_line`, `.symtab`/`.strtab`.
+  6. **Unified IR -> WebAssembly (`ti-ir-wasm`)**: Standalone WASM MVP (`.wasm`) module emitter.
+  7. **Direct ELF64 emitters (`ti-elf`, `ti-arm64-elf`)**: Direct minimal runtime emitters for x86-64 and ARM64.
+  8. **Minimal cross-OS emitters (`ti-ir-macho`, `ti-ir-pe`)**: Zero-linker Mach-O 64 (macOS ARM64 with stack-slot `LOAD`/`STORE` + arithmetic) and PE32+ (Windows x86-64 exit-code stub) emitters.
 
 ## 7. Stability Contract
 - Any compiler change must pass:
-  1. Stage-1 to Stage-2 self-hosted bootstrap.
+  1. Stage-1 to Stage-2 self-hosted bootstrap (`sh build.sh`).
   2. Engine bytecode suite (`run_engine_tests.ti`) and native language suite (`run_tests.ti`).
-  3. Differential verification across IR VM, C11 native, and direct ELF64 backends (`diff_test.sh`).
+  3. Differential verification, bit-for-bit reproducibility (x86-64, ARM64, RISC-V 64, `.wasm`), and toolchain smoke checks (`diff_test.sh`).

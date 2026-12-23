@@ -1,0 +1,326 @@
+// ti_ir_macho.ti — Zero-Linker Mach-O 64 (macOS ARM64) Emitter from Titanium .tib IR
+// Pure Titanium, zero clang, zero ld64.
+// Emits a valid MH_MAGIC_64 ARM64 executable (__PAGEZERO, __TEXT/__text, LC_MAIN)
+// lowering CONST_INT, ADD, SUB, MUL, DIV to native ARM64 instructions (x0..x14)
+// and exiting via macOS BSD SYS_exit (0x2000001, svc #0x80).
+//
+// Usage:
+//   ti-ir-macho <in.tib> -o <out>
+
+fn parse_signed_int(s: str) -> int {
+    if len(s) == 0 { return 0 }
+    let mut neg = false
+    let mut i = 0
+    if char_at(s, 0) == 45 { neg = true i = 1 }
+    let mut res = 0
+    while i < len(s) {
+        let c = char_at(s, i)
+        if c >= 48 and c <= 57 { res = res * 10 + (c - 48) }
+        i += 1
+    }
+    if neg { return 0 - res }
+    return res
+}
+
+fn hex_dig(v: int) -> str {
+    let d = v % 16
+    if d < 10 { return chr(48 + d) }
+    return chr(87 + d)
+}
+
+fn byte_to_hex(b: int) -> str {
+    let v = ((b % 256) + 256) % 256
+    return "\\x" + hex_dig(v / 16) + hex_dig(v % 16)
+}
+
+fn write_bytes_file(path: str, buf: Vec, cnt: Vec) -> int {
+    let n = vec_get(cnt, 0)
+    let mut cmd = "bash -c \"printf '"
+    let mut i = 0
+    let mut first = true
+    while i < n {
+        cmd = cmd + byte_to_hex(vec_get(buf, i))
+        i += 1
+        if i % 512 == 0 or i == n {
+            if first { cmd = cmd + "'\" > '" + path + "'" first = false }
+            else { cmd = cmd + "'\" >> '" + path + "'" }
+            let rc = shell(cmd)
+            if rc != 0 { return rc }
+            cmd = "bash -c \"printf '"
+        }
+    }
+    return 0
+}
+
+fn new_cnt() -> Vec {
+    let c = vec_new()
+    vec_push(c, 0)
+    return c
+}
+
+fn new_buf(cap: int) -> Vec {
+    let b = vec_new()
+    let mut i = 0
+    while i < cap { vec_push(b, 0) i += 1 }
+    return b
+}
+
+fn emit_u8(buf: Vec, cnt: Vec, v: int) {
+    let p = vec_get(cnt, 0)
+    vec_set(buf, p, ((v % 256) + 256) % 256)
+    vec_set(cnt, 0, p + 1)
+}
+
+fn emit_u32(buf: Vec, cnt: Vec, v: int) {
+    emit_u8(buf, cnt, v % 256)
+    emit_u8(buf, cnt, (v / 256) % 256)
+    emit_u8(buf, cnt, (v / 65536) % 256)
+    emit_u8(buf, cnt, (v / 16777216) % 256)
+}
+
+fn emit_u64(buf: Vec, cnt: Vec, v: int) {
+    emit_u32(buf, cnt, v % 4294967296)
+    emit_u32(buf, cnt, v / 4294967296)
+}
+
+fn emit_str16(buf: Vec, cnt: Vec, s: str) {
+    let n = len(s)
+    let mut i = 0
+    while i < 16 {
+        if i < n { emit_u8(buf, cnt, char_at(s, i)) }
+        else { emit_u8(buf, cnt, 0) }
+        i += 1
+    }
+}
+
+fn pad_to(buf: Vec, cnt: Vec, target: int) {
+    while vec_get(cnt, 0) < target { emit_u8(buf, cnt, 0) }
+}
+
+// ARM64 register instructions (virtual regs 0..14 mapped to x0..x14)
+fn arm_movz(buf: Vec, cnt: Vec, rd: int, imm16: int) {
+    emit_u32(buf, cnt, 3531603968 + ((imm16 % 65536) * 32) + (rd % 32))
+}
+
+fn arm_movk16(buf: Vec, cnt: Vec, rd: int, imm16: int) {
+    emit_u32(buf, cnt, 4070572032 + ((imm16 % 65536) * 32) + (rd % 32))
+}
+
+fn arm_mov_reg(buf: Vec, cnt: Vec, rd: int, rn: int) {
+    // orr x<rd>, xzr, x<rn> (0xAA0003E0)
+    emit_u32(buf, cnt, 2852127712 + ((rn % 32) * 65536) + (rd % 32))
+}
+
+fn arm_add_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
+    // add x<rd>, x<rn>, x<rm> (0x8B000000)
+    emit_u32(buf, cnt, 2332033024 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
+}
+
+fn arm_sub_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
+    // sub x<rd>, x<rn>, x<rm> (0xCB000000)
+    emit_u32(buf, cnt, 3405774848 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
+}
+
+fn arm_mul_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
+    // mul x<rd>, x<rn>, x<rm> = madd x<rd>, x<rn>, x<rm>, xzr (0x9B007C00)
+    emit_u32(buf, cnt, 2600499200 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
+}
+
+fn arm_sdiv_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
+    // sdiv x<rd>, x<rn>, x<rm> (0x9AC00C00)
+    emit_u32(buf, cnt, 2596277248 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
+}
+
+fn arm_sub_sp(buf: Vec, cnt: Vec, imm: int) {
+    // sub sp, sp, #imm (0xD10003FF | (imm << 10))
+    emit_u32(buf, cnt, 3506439167 + ((imm % 4096) * 1024))
+}
+
+fn arm_str_sp(buf: Vec, cnt: Vec, rt: int, slot: int) {
+    // str x<rt>, [sp, #(slot*8)] (0xF90003E0 | (slot << 10) | rt)
+    emit_u32(buf, cnt, 4177527776 + ((slot % 512) * 1024) + (rt % 32))
+}
+
+fn arm_ldr_sp(buf: Vec, cnt: Vec, rt: int, slot: int) {
+    // ldr x<rt>, [sp, #(slot*8)] (0xF94003E0 | (slot << 10) | rt)
+    emit_u32(buf, cnt, 4181722080 + ((slot % 512) * 1024) + (rt % 32))
+}
+
+fn find_or_add_slot(names: SVec, target: str) -> int {
+    let n = svec_len(names)
+    let mut i = 0
+    while i < n {
+        if svec_get(names, i) == target { return i }
+        i += 1
+    }
+    return -1
+}
+
+if args_len() < 4 or args_get(2) != "-o" {
+    print("Usage: ti-ir-macho <in.tib> -o <out>")
+    exit(1)
+}
+
+let in_path = args_get(1)
+let out_path = args_get(3)
+if !fs_exists(in_path) {
+    print("error: input file not found: " + in_path)
+    exit(1)
+}
+
+let data = fs_read(in_path)
+let dn = len(data)
+if dn < 3 or substr(data, 0, 3) != "TIB" {
+    print("error: invalid .tib input: " + in_path)
+    exit(1)
+}
+
+let code = new_buf(4096)
+let cc = new_cnt()
+arm_sub_sp(code, cc, 256) // reserve 32 local variable slots on stack
+let mut var_names = svec_new()
+let mut last_reg = 0
+let mut ir_cnt = 0
+let mut i = 0
+while i < dn and char_at(data, i) != 10 { i += 1 }
+if i < dn { i += 1 }
+while i < dn {
+    let ls = i
+    while i < dn and char_at(data, i) != 10 { i += 1 }
+    let line = substr(data, ls, i - ls)
+    if i < dn { i += 1 }
+    if len(line) > 0 {
+        ir_cnt += 1
+        let mut p1 = 0
+        while p1 < len(line) and char_at(line, p1) != 124 { p1 += 1 }
+        let mut p2 = p1 + 1
+        while p2 < len(line) and char_at(line, p2) != 124 { p2 += 1 }
+        let mut p3 = p2 + 1
+        while p3 < len(line) and char_at(line, p3) != 124 { p3 += 1 }
+        let mut p4 = p3 + 1
+        while p4 < len(line) and char_at(line, p4) != 124 { p4 += 1 }
+        let op = parse_signed_int(substr(line, 0, p1))
+        let d = parse_signed_int(substr(line, p1 + 1, p2 - (p1 + 1)))
+        let a = parse_signed_int(substr(line, p2 + 1, p3 - (p2 + 1)))
+        let b = parse_signed_int(substr(line, p3 + 1, p4 - (p3 + 1)))
+        let s = substr(line, p4 + 1, len(line) - (p4 + 1))
+        if op == 27 or op == 22 { break }
+        else if op == 1 {
+            arm_movz(code, cc, d % 15, ((a % 65536) + 65536) % 65536)
+            last_reg = d % 15
+        } else if op == 4 {
+            let sl = find_or_add_slot(var_names, s)
+            if sl >= 0 { arm_ldr_sp(code, cc, d % 15, sl) }
+            else { arm_movz(code, cc, d % 15, 0) }
+            last_reg = d % 15
+        } else if op == 5 {
+            let mut sl = find_or_add_slot(var_names, s)
+            if sl < 0 {
+                sl = svec_len(var_names)
+                svec_push(var_names, s)
+            }
+            arm_str_sp(code, cc, a % 15, sl)
+        } else if op == 6 {
+            arm_add_reg(code, cc, d % 15, a % 15, b % 15)
+            last_reg = d % 15
+        } else if op == 7 {
+            arm_sub_reg(code, cc, d % 15, a % 15, b % 15)
+            last_reg = d % 15
+        } else if op == 8 {
+            arm_mul_reg(code, cc, d % 15, a % 15, b % 15)
+            last_reg = d % 15
+        } else if op == 9 {
+            arm_sdiv_reg(code, cc, d % 15, a % 15, b % 15)
+            last_reg = d % 15
+        } else if op == 11 {
+            last_reg = a % 15
+        }
+    }
+}
+
+if last_reg != 0 {
+    arm_mov_reg(code, cc, 0, last_reg)
+}
+// macOS BSD SYS_exit (0x2000001) via svc #0x80
+arm_movz(code, cc, 16, 1)
+arm_movk16(code, cc, 16, 512)
+emit_u32(code, cc, 3556773889) // svc #0x80 (0xD4001001)
+
+let code_sz = vec_get(cc, 0)
+let text_off = 4096
+let seg_sz = 16384
+let sizeofcmds = 72 + 72 + 80 + 24
+
+let out = new_buf(seg_sz + 16)
+let oc = new_cnt()
+
+// mach_header_64 (32 bytes)
+emit_u32(out, oc, 4277009103) // MH_MAGIC_64 (0xFEEDFACF)
+emit_u32(out, oc, 16777228)   // CPU_TYPE_ARM64 (0x0100000C)
+emit_u32(out, oc, 0)          // CPU_SUBTYPE_ARM64_ALL
+emit_u32(out, oc, 2)          // MH_EXECUTE
+emit_u32(out, oc, 3)          // ncmds = 3
+emit_u32(out, oc, sizeofcmds) // sizeofcmds
+emit_u32(out, oc, 2097153)    // MH_NOUNDEFS | MH_PIE (0x200001)
+emit_u32(out, oc, 0)          // reserved
+
+// LC_SEGMENT_64 __PAGEZERO (72 bytes)
+emit_u32(out, oc, 25)
+emit_u32(out, oc, 72)
+emit_str16(out, oc, "__PAGEZERO")
+emit_u64(out, oc, 0)
+emit_u64(out, oc, 4294967296)
+emit_u64(out, oc, 0)
+emit_u64(out, oc, 0)
+emit_u32(out, oc, 0)
+emit_u32(out, oc, 0)
+emit_u32(out, oc, 0)
+emit_u32(out, oc, 0)
+
+// LC_SEGMENT_64 __TEXT + __text section (72 + 80 = 152 bytes)
+emit_u32(out, oc, 25)
+emit_u32(out, oc, 152)
+emit_str16(out, oc, "__TEXT")
+emit_u64(out, oc, 4294967296)
+emit_u64(out, oc, seg_sz)
+emit_u64(out, oc, 0)
+emit_u64(out, oc, seg_sz)
+emit_u32(out, oc, 5)
+emit_u32(out, oc, 5)
+emit_u32(out, oc, 1)
+emit_u32(out, oc, 0)
+
+emit_str16(out, oc, "__text")
+emit_str16(out, oc, "__TEXT")
+emit_u64(out, oc, 4294967296 + text_off)
+emit_u64(out, oc, code_sz)
+emit_u32(out, oc, text_off)
+emit_u32(out, oc, 2)
+emit_u32(out, oc, 0)
+emit_u32(out, oc, 0)
+emit_u32(out, oc, 2147484672)
+emit_u32(out, oc, 0)
+emit_u32(out, oc, 0)
+emit_u32(out, oc, 0)
+
+// LC_MAIN (24 bytes)
+emit_u32(out, oc, 2147483688)
+emit_u32(out, oc, 24)
+emit_u64(out, oc, text_off)
+emit_u64(out, oc, 0)
+
+pad_to(out, oc, text_off)
+let mut ci = 0
+while ci < code_sz {
+    emit_u8(out, oc, vec_get(code, ci))
+    ci += 1
+}
+pad_to(out, oc, seg_sz)
+
+let rc = write_bytes_file(out_path, out, oc)
+if rc == 0 {
+    print("Built IR->Mach-O 64 (macOS ARM64): " + out_path + " (" + int_to_str(vec_get(oc, 0)) + " bytes, " + int_to_str(code_sz) + " bytes __text, " + int_to_str(ir_cnt) + " IR instrs, zero clang/ld64)")
+} else {
+    print("ti-ir-macho failed (exit " + int_to_str(rc) + ")")
+    exit(1)
+}

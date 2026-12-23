@@ -3,7 +3,8 @@ set -e
 
 echo "=== Titanium Compiler Fuzzer ==="
 python3 - << 'PY'
-import subprocess, random, sys
+import subprocess, random, sys, os, tempfile
+T = tempfile.gettempdir()
 
 seeds = [
     "", " ", "\n\n\n", "// just a comment",
@@ -20,11 +21,18 @@ seeds = [
     "move x\ndrop(x)\ndrop(x)\nprint(x)",
     "let mut i = 0\nwhile i < 5 { i += 1 }\nprint(i)",
     "mem_read64()", "mem_write64()", "mmap_alloc()",
+    # Targeted stress seeds: TCO, nested short-circuit, enum payload, match exhaustiveness
+    "fn s(n: int, a: int) -> int { if n <= 0 { return a } return s(n - 1, a + n) }\nprint(s(500, 0))",
+    "let x = 0\nif (x != 0 and 10 / x > 1) or (x == 0 and 1 + 1 == 2) { print(1) }",
+    "enum E { A, B(int), C = 5 }\nlet e = A\nmatch e { A => print(1), B => print(2), }",
+    "let p = mmap_alloc(64)\nmem_write64(p, 42)\nprint(mem_read64(p))",
+    "let a = 1\nlet b = a + 2\nlet c = a + 2\nprint(b + c)\nreturn 0\nprint(99)",
 ]
 
 rng = random.Random(42)
 tokens = ["let", "const", "mut", "fn", "if", "else", "while", "return", "print",
-          "comptime", "move", "drop", "x", "y", "f", "T", "(", ")", "{", "}", "<", ">",
+          "comptime", "move", "drop", "enum", "match", "and", "or", "not",
+          "x", "y", "f", "T", "(", ")", "{", "}", "<", ">", "=>",
           ":", ",", "+", "-", "*", "/", "%", "=", "==", "!=", "<=", ">=", "&", "&mut",
           "0", "1", "42", '"hi"', '"unterm', "\n", " ", "//c\n"]
 for _ in range(80):
@@ -34,14 +42,17 @@ for _ in range(80):
 tools = [
     ("ti-ir", lambda p: ["./bin/ti-ir", p, "--run"]),
     ("ti-cap", lambda p: ["./bin/ti-cap", p]),
-    ("ti-elf", lambda p: ["./bin/ti-elf", p, "-o", "/tmp/ti_fuzz_x64"]),
-    ("ti-arm64-elf", lambda p: ["./bin/ti-arm64-elf", p, "-o", "/tmp/ti_fuzz_arm"]),
+    ("ti-nll", lambda p: ["./bin/ti-nll", p]),
+    ("ti-doc", lambda p: ["./bin/ti-doc", p]),
+    ("ti-lsp", lambda p: ["./bin/ti-lsp", "--complete", p, "o"]),
+    ("ti-elf", lambda p: ["./bin/ti-elf", p, "-o", os.path.join(T, "ti_fuzz_x64")]),
+    ("ti-arm64-elf", lambda p: ["./bin/ti-arm64-elf", p, "-o", os.path.join(T, "ti_fuzz_arm")]),
 ]
 
 crashes = []
 tested = 0
 for idx, src in enumerate(seeds):
-    p = "/tmp/ti_fuzz_in.ti"
+    p = os.path.join(T, "ti_fuzz_in.ti")
     with open(p, "w") as f:
         f.write(src)
     for tname, cmd_fn in tools:

@@ -31,6 +31,107 @@ fn find_bin(env_key: str, local_name: str, fallback: str) -> str {
     return fallback
 }
 
+fn has_prefix(s: str, p: str) -> bool {
+    let sn = len(s)
+    let pn = len(p)
+    if sn < pn { return false }
+    let mut i = 0
+    while i < pn {
+        if char_at(s, i) != char_at(p, i) { return false }
+        i += 1
+    }
+    return true
+}
+
+fn extract_quoted_path(line: str) -> str {
+    let n = len(line)
+    let mut i = 0
+    while i < n and char_at(line, i) != 34 { i += 1 }
+    if i >= n { return "" }
+    i += 1
+    let mut out = ""
+    while i < n and char_at(line, i) != 34 {
+        out = out + chr(char_at(line, i))
+        i += 1
+    }
+    return out
+}
+
+fn bundle_file(raw_path: str, seen: SVec, seen_cnt: Vec) -> str {
+    let mut path = raw_path
+    if !fs_exists(path) {
+        let lib_path = "lib/" + raw_path
+        if fs_exists(lib_path) {
+            path = lib_path
+        } else {
+            print("ImportError: cannot find module '" + raw_path + "'")
+            exit(1)
+        }
+    }
+    let sc = vec_get(seen_cnt, 0)
+    let mut si = 0
+    while si < sc {
+        if svec_get(seen, si) == path { return "" }
+        si += 1
+    }
+    svec_set(seen, sc, path)
+    vec_set(seen_cnt, 0, sc + 1)
+
+    let text = fs_read(path)
+    let n = len(text)
+    let mut i = 0
+    let mut out = ""
+    while i < n {
+        let mut line = ""
+        while i < n and char_at(text, i) != 10 {
+            if char_at(text, i) != 13 {
+                line = line + chr(char_at(text, i))
+            }
+            i += 1
+        }
+        if i < n and char_at(text, i) == 10 { i += 1 }
+        if has_prefix(line, "import \"") or has_prefix(line, "use \"") {
+            let imp = extract_quoted_path(line)
+            if len(imp) > 0 {
+                out = out + bundle_file(imp, seen, seen_cnt) + "\n"
+            }
+        } else {
+            out = out + line + "\n"
+        }
+    }
+    return out
+}
+
+fn resolve_imports_if_needed(src: str, tdir: str) -> str {
+    if !fs_exists(src) { return src }
+    let text = fs_read(src)
+    let n = len(text)
+    let mut has_imp = false
+    let mut i = 0
+    while i < n {
+        let mut line = ""
+        while i < n and char_at(text, i) != 10 {
+            if char_at(text, i) != 13 { line = line + chr(char_at(text, i)) }
+            i += 1
+        }
+        if i < n and char_at(text, i) == 10 { i += 1 }
+        if has_prefix(line, "import \"") or has_prefix(line, "use \"") {
+            has_imp = true
+            break
+        }
+    }
+    if !has_imp { return src }
+    let seen = svec_new()
+    let mut k = 0
+    while k < 64 { svec_push(seen, "") k += 1 }
+    let seen_cnt = vec_new()
+    vec_push(seen_cnt, 0)
+    let bundled = bundle_file(src, seen, seen_cnt)
+    let out_ti = tdir + "/ti_bundled.ti"
+    let _ = fs_write(out_ti, bundled)
+    return out_ti
+}
+
 fn enforce_caps_if_manifest(cap_bin: str, src: str) -> bool {
     if fs_exists("titanium.toml") {
         let mrc = shell(sh_quote(cap_bin) + " " + sh_quote(src) + " --manifest titanium.toml")
@@ -84,9 +185,14 @@ if args_len() < 2 {
     let ir_x64 = find_bin("TI_IR_X64_BIN", "ti-ir-x64", "ti-ir-x64")
     let ir_arm64 = find_bin("TI_IR_ARM64_BIN", "ti-ir-arm64", "ti-ir-arm64")
     let ir_rv64 = find_bin("TI_IR_RISCV64_BIN", "ti-ir-riscv64", "ti-ir-riscv64")
+    let ir_wasm = find_bin("TI_IR_WASM_BIN", "ti-ir-wasm", "ti-ir-wasm")
+    let ir_macho = find_bin("TI_IR_MACHO_BIN", "ti-ir-macho", "ti-ir-macho")
+    let ir_pe = find_bin("TI_IR_PE_BIN", "ti-ir-pe", "ti-ir-pe")
     let lsp_bin = find_bin("TI_LSP_BIN", "ti-lsp", "ti-lsp")
     let pkg_bin = find_bin("TI_PKG_BIN", "ti-pkg", "ti-pkg")
     let cap_bin = find_bin("TI_CAP_BIN", "ti-cap", "ti-cap")
+    let doc_bin = find_bin("TI_DOC_BIN", "ti-doc", "ti-doc")
+    let nll_bin = find_bin("TI_NLL_BIN", "ti-nll", "ti-nll")
 
     if cmd == "help" or cmd == "--help" or cmd == "-h" {
         print_help()
@@ -188,6 +294,7 @@ if args_len() < 2 {
         let mut arch = "x86_64"
         let mut src = ""
         let mut out_p = ""
+        let mut auto_drop = false
         let mut ai = 2
         while ai < args_len() {
             let a = args_get(ai)
@@ -197,21 +304,32 @@ if args_len() < 2 {
             } else if a == "-o" and ai + 1 < args_len() {
                 ai += 1
                 out_p = args_get(ai)
+            } else if a == "--auto-drop" {
+                auto_drop = true
             } else if len(src) == 0 {
                 src = a
             }
             ai += 1
         }
         if len(src) == 0 or len(out_p) == 0 {
-            print("Usage: titanium ir-build --target x86_64|arm64|riscv64 <file.ti> -o <out>")
+            print("Usage: titanium ir-build --target x86_64|arm64|riscv64|wasm [--auto-drop] <file.ti> -o <out>")
         } else {
             let tdir = env_get("TMPDIR", "/tmp")
             let tmp_tib = tdir + "/ti_ir_build.tib"
-            if !enforce_caps_if_manifest(cap_bin, src) {
+            let mut bundled_src = resolve_imports_if_needed(src, tdir)
+            if auto_drop {
+                let drop_src = tdir + "/ti_autodrop_src.ti"
+                let ad_rc = shell(sh_quote(nll_bin) + " --emit " + sh_quote(drop_src) + " " + sh_quote(bundled_src))
+                if ad_rc == 0 and fs_exists(drop_src) {
+                    bundled_src = drop_src
+                }
+            }
+            if !enforce_caps_if_manifest(cap_bin, bundled_src) {
                 exit(1)
             }
-            let c_rc = shell(sh_quote(engine) + " " + sh_quote(src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
-            if c_rc != 0 {
+            if fs_exists(tmp_tib) { fs_remove(tmp_tib) }
+            let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
+            if c_rc != 0 or !fs_exists(tmp_tib) {
                 print("titanium ir-build failed during IR emit (exit " + int_to_str(c_rc) + ")")
             } else if arch == "x86_64" or arch == "amd64" {
                 let rc = shell(sh_quote(ir_x64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
@@ -222,8 +340,17 @@ if args_len() < 2 {
             } else if arch == "riscv64" or arch == "rv64" {
                 let rc = shell(sh_quote(ir_rv64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
                 if rc != 0 { print("titanium ir-build --target riscv64 failed (exit " + int_to_str(rc) + ")") }
+            } else if arch == "wasm" or arch == "wasm32" {
+                let rc = shell(sh_quote(ir_wasm) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium ir-build --target wasm failed (exit " + int_to_str(rc) + ")") }
+            } else if arch == "macho" or arch == "macos" {
+                let rc = shell(sh_quote(ir_macho) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium ir-build --target macho failed (exit " + int_to_str(rc) + ")") }
+            } else if arch == "pe" or arch == "windows" or arch == "win64" {
+                let rc = shell(sh_quote(ir_pe) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
+                if rc != 0 { print("titanium ir-build --target pe failed (exit " + int_to_str(rc) + ")") }
             } else {
-                print("Unknown target '" + arch + "' (supported: x86_64, arm64, riscv64)")
+                print("Unknown target '" + arch + "' (supported: x86_64, arm64, riscv64, wasm, macho, pe)")
             }
         }
     } else if cmd == "check" and args_len() >= 3 {
@@ -245,6 +372,28 @@ if args_len() < 2 {
         }
         let rc = shell(sh_cmd)
         if rc != 0 { print("titanium lsp failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "doc" and args_len() >= 3 {
+        let mut sh_cmd = sh_quote(doc_bin)
+        let mut ai = 2
+        while ai < args_len() {
+            sh_cmd = sh_cmd + " " + sh_quote(args_get(ai))
+            ai += 1
+        }
+        let rc = shell(sh_cmd)
+        if rc != 0 { print("titanium doc failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "nll" and args_len() >= 3 {
+        let rc = shell(sh_quote(nll_bin) + " " + sh_quote(args_get(2)))
+        if rc != 0 { print("titanium nll failed (exit " + int_to_str(rc) + ")") }
+    } else if cmd == "test" {
+        let mut rc = 0
+        if fs_exists("run_engine_tests.ti") {
+            rc = shell(sh_quote(engine) + " run_engine_tests.ti --run")
+        }
+        if rc == 0 and fs_exists("run_tests.ti") {
+            let tbin = find_bin("TI_TESTS_BIN", "ti-tests", "ti-tests")
+            if fs_exists(tbin) { rc = shell(sh_quote(tbin)) }
+        }
+        if rc != 0 { exit(rc) }
     } else if cmd == "cap" and args_len() >= 3 {
         let mut sh_cmd = sh_quote(cap_bin)
         let mut ai = 2
@@ -254,11 +403,7 @@ if args_len() < 2 {
         }
         let rc = shell(sh_cmd)
         if rc != 0 { print("titanium cap failed (exit " + int_to_str(rc) + ")") }
-    } else if cmd == "test" {
-        let mut tf = "run_engine_tests.ti"
-        if args_len() >= 3 { tf = args_get(2) }
-        let rc = shell(sh_quote(engine) + " " + sh_quote(tf) + " --run")
-        if rc != 0 { print("titanium test failed (exit " + int_to_str(rc) + ")") }
+
     } else if cmd == "pkg" {
         let mut sh_cmd = sh_quote(pkg_bin)
         let mut ai = 2

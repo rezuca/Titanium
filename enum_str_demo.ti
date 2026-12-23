@@ -1,0 +1,22 @@
+// Titanium Unified IR: Native enum, match, and bare-metal string builtins
+enum State {
+    Idle,
+    Running,
+    Done = 10
+}
+
+let st = Done
+match st {
+    Idle => print(0)
+    Running => print(1)
+    Done => print(10)
+    _ => print(99)
+}
+
+let a = "hello"
+let b = "hello"
+let c = "world"
+print(len(a))
+print(char_at(a, 1))
+print(streq(a, b))
+print(streq(a, c))

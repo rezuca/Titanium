@@ -1,39 +1,52 @@
 # Titanium Native ABI Specification
 
-This document defines the binary interface emitted directly by Titanium's zero-linker ELF64 backends (`ti_elf.ti` for x86-64 and `ti_arm64_elf.ti` for ARM64).
+This document defines the binary interfaces emitted directly by Titanium's zero-linker ELF64 (`ti_ir_x64.ti`, `ti_ir_arm64.ti`, `ti_ir_riscv64.ti`, `ti_elf.ti`, `ti_arm64_elf.ti`) and WebAssembly (`ti_ir_wasm.ti`) backends.
 
-## 1. Executable Container (ELF64)
-- **Format**: Static `ET_EXEC` ELF64, single `PT_LOAD` segment (`PF_R | PF_X`).
-- **Base virtual address**: `0x400000` (`4194304`).
-- **Header + Program Header size**: `120` bytes (`64` + `56`).
-- **Entry point (`e_entry`)**: `0x400078` (`base_vaddr + 120`).
-- **Layout**: `[ELF64 Header (64B)] [PT_LOAD Header (56B)] [Machine Code] [.rodata strings]`.
-- **Reproducibility**: No timestamps, host paths, or random padding. Identical inputs always produce bit-for-bit identical binaries.
+## 1. Executable Container (Unified IR ELF64)
+- **Format**: Static `ET_EXEC` ELF64.
+- **W^X split segments**:
+  - `PT_LOAD` (`PF_R | PF_X`, `0x1000` align): ELF headers + machine code (`.text`).
+  - `PT_LOAD` (`PF_R`, `0x1000` align, emitted when `.rodata > 0`): read-only null-terminated strings.
+  - `PT_GNU_STACK` (`PF_R | PF_W`, `0x10` align): non-executable stack.
+- **Base virtual addresses**: `0x400000` (x86-64, ARM64), `0x10000` (RISC-V 64).
+- **Optional debug sections (`-g` / `--debug`)**:
+  - `.debug_line` (DWARF v4): Reads `<input>.tiline` (`SRC|<orig.ti>` + `L|<line>` rows) to map `.text` addresses to non-comment `.ti` statement lines.
+  - `.symtab` + `.strtab` + `.shstrtab` (`shnum = 6`, `shstrndx = 5`): 24-byte `Elf64_Sym` entries for `_start` and all user functions.
+- **Reproducibility**: No timestamps, host paths (unless `-g` embeds `.tiline` source name), or random padding. Identical inputs always produce bit-for-bit identical binaries across all targets.
 
-## 2. x86-64 Calling Convention (`ti_elf.ti`, `EM_X86_64 = 62`)
-- **Arguments (first 4)**: `rdi`, `rsi`, `rdx`, `rcx` (64-bit signed integers or pointers).
+## 2. x86-64 Calling Convention (`EM_X86_64 = 62`)
+- **Arguments**: `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`.
 - **Return value**: `rax`.
-- **Frame layout**: `push rbp; mov rbp, rsp; sub rsp, N` (`N = 256` entry, `N = 128` functions). Local variables live at `[rbp - (idx + 1) * 8]`.
-- **Epilogue**: `mov rsp, rbp; pop rbp; ret`.
-- **Linux Syscalls used**:
-  - `SYS_write` (`rax = 1`): `rdi = fd`, `rsi = buf`, `rdx = len`.
-  - `SYS_mmap` (`rax = 9`): `rdi = 0`, `rsi = len`, `rdx = PROT_READ|PROT_WRITE (3)`, `r10 = MAP_PRIVATE|MAP_ANONYMOUS (0x22)`, `r8 = -1`, `r9 = 0` -> returns virtual address in `rax`.
-  - `SYS_exit` (`rax = 60`): `rdi = status`.
+- **Callee-saved linear-scan pool (5 regs)**: `rbx`, `r12`, `r13`, `r14`, `r15` (loop-aware live interval extension across backward jumps).
+- **Linux Syscalls**:
+  - `SYS_read` (`rax = 0`), `SYS_write` (`rax = 1`), `SYS_mmap` (`rax = 9`), `SYS_munmap` (`rax = 11`), `SYS_exit` (`rax = 60`).
 
-## 3. ARM64 Calling Convention (`ti_arm64_elf.ti`, `EM_AARCH64 = 183`)
-- **Arguments (first 4)**: `x0`, `x1`, `x2`, `x3` (64-bit signed integers or pointers).
+## 3. ARM64 Calling Convention (`EM_AARCH64 = 183`)
+- **Arguments**: `x0`–`x5`.
 - **Return value**: `x0`.
-- **Frame layout**: `stp x29, x30, [sp, #-16]!; sub sp, sp, #128; mov x29, sp` (16-byte stack alignment strictly preserved). Local variables live at `[x29, #(idx * 8)]`.
-- **Temporary stack push/pop**: `str x0, [sp, #-16]!` / `ldr x<r>, [sp], #16`.
-- **Epilogue**: `mov sp, x29; ldp x29, x30, [sp], #16; ret`.
-- **String addressing**: PC-relative `adr x1, #delta` pointing directly into `.rodata`.
-- **Linux Syscalls used**:
-  - `SYS_write` (`x8 = 64`): `x0 = fd`, `x1 = buf`, `x2 = len`.
-  - `SYS_mmap` (`x8 = 222`): `x0 = 0`, `x1 = len`, `x2 = PROT_READ|PROT_WRITE (3)`, `x3 = MAP_PRIVATE|MAP_ANONYMOUS (0x22)`, `x4 = -1`, `x5 = 0` -> returns virtual address in `x0`.
-  - `SYS_exit` (`x8 = 93`): `x0 = status`.
+- **Callee-saved linear-scan pool (5 regs)**: `x19`–`x23` (`stp`/`ldp` save/restore, `orr` moves, 16-byte stack alignment preserved).
+- **Linux Syscalls (`svc #0`, number in `x8`)**:
+  - `SYS_read` (`63`), `SYS_write` (`64`), `SYS_munmap` (`215`), `SYS_mmap` (`222`), `SYS_exit` (`93`).
 
-## 4. Primitive Value Representation
+## 4. RISC-V 64 Calling Convention (`EM_RISCV = 243`)
+- **Arguments**: `a0`–`a5` (`x10`–`x15`).
+- **Return value**: `a0`.
+- **Callee-saved linear-scan pool (5 regs)**: `s1`–`s5` (`x9`, `x18`–`x21`, `sd`/`ld` save/restore, `mv` moves).
+- **Linux Syscalls (`ecall`, number in `a7`)**:
+  - `SYS_read` (`63`), `SYS_write` (`64`), `SYS_munmap` (`215`), `SYS_mmap` (`222`), `SYS_exit` (`93`).
+
+## 5. WebAssembly MVP (`ti_ir_wasm.ti`)
+- **Format**: Standalone `.wasm` binary (no LLVM, Emscripten, or `wasm-ld`).
+- **Exports**: `memory` (linear memory with null-terminated `.data` strings) and `_start`.
+- **Host imports (`env`)**: `print_int`, `print_str` (and optional `print_bool`, `print_str_z`).
+- **Inline intrinsics**: `len(s)`, `char_at(s, i)`, and `streq(a, b)` operate directly on linear memory.
+
+## 6. Primitive Value Representation
 - `int`: 64-bit two's-complement signed integer.
 - `bool`: `0` (`false`) or `1` (`true`).
-- `str` literals: raw UTF-8 bytes stored in `.rodata` with trailing newline for `print(...)`.
+- `str` literals: null-terminated UTF-8 bytes stored in `.rodata` (ELF64) or linear `.data` (WASM).
 - Heap allocations (`mmap_alloc(bytes)`): raw 64-bit virtual address returned directly by the kernel (`MAP_PRIVATE | MAP_ANONYMOUS`, page-aligned).
+
+## 7. Minimal Cross-OS Emitters (`ti_ir_macho.ti`, `ti_ir_pe.ti`)
+- **Mach-O 64 (macOS ARM64)**: `MH_MAGIC_64` (`0xFEEDFACF`), `CPU_TYPE_ARM64`, `__PAGEZERO`, `__TEXT`/`__text`, `LC_MAIN` (`entryoff = 0x1000`), BSD `SYS_exit` (`0x2000001`, `svc #0x80`).
+- **PE32+ (Windows x86-64)**: `MZ` + `PE\0\0`, `IMAGE_FILE_MACHINE_AMD64` (`0x8664`), Optional Header `0x020B`, `.text` section (`mov eax, imm32; ret`).

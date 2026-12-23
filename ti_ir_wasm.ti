@@ -1,0 +1,739 @@
+// Titanium Unified IR -> WebAssembly (WASM MVP .wasm) Backend (ti_ir_wasm.ti)
+// Consumes .tib 3AC IR directly from ti_ir.ti: zero LLVM, zero emscripten, zero wasm-ld.
+
+// --- Pre-allocated byte buffer helpers ---
+fn new_buf(cap: int) -> Vec {
+    let b = vec_new()
+    let mut i = 0
+    while i < cap {
+        vec_push(b, 0)
+        i += 1
+    }
+    return b
+}
+
+fn new_sbuf(cap: int) -> SVec {
+    let b = svec_new()
+    let mut i = 0
+    while i < cap {
+        svec_push(b, "")
+        i += 1
+    }
+    return b
+}
+
+fn new_cnt() -> Vec {
+    let c = vec_new()
+    vec_push(c, 0)
+    return c
+}
+
+fn buf_len(cnt: Vec) -> int {
+    return vec_get(cnt, 0)
+}
+
+fn emit_u8(buf: Vec, cnt: Vec, v: int) {
+    let mut x = v % 256
+    if x < 0 { x += 256 }
+    let pos = vec_get(cnt, 0)
+    vec_set(buf, pos, x)
+    vec_set(cnt, 0, pos + 1)
+}
+
+fn emit_uleb(buf: Vec, cnt: Vec, val: int) {
+    let mut v = val
+    if v < 0 { v = 0 }
+    if v == 0 {
+        emit_u8(buf, cnt, 0)
+        return
+    }
+    while v > 0 {
+        let mut b = v % 128
+        v = v / 128
+        if v > 0 { b = b + 128 }
+        emit_u8(buf, cnt, b)
+    }
+}
+
+fn emit_sleb(buf: Vec, cnt: Vec, val: int) {
+    let mut v = val
+    let mut done = false
+    while !done {
+        let mut b = v % 128
+        if b < 0 { b += 128 }
+        let shifted = (v - b) / 128
+        if (shifted == 0 and b < 64) or (shifted == -1 and b >= 64) {
+            emit_u8(buf, cnt, b)
+            done = true
+        } else {
+            emit_u8(buf, cnt, b + 128)
+            v = shifted
+        }
+    }
+}
+
+fn emit_str(buf: Vec, cnt: Vec, s: str) {
+    let n = len(s)
+    emit_uleb(buf, cnt, n)
+    let mut i = 0
+    while i < n {
+        emit_u8(buf, cnt, char_at(s, i))
+        i += 1
+    }
+}
+
+fn emit_raw_str(buf: Vec, cnt: Vec, s: str) {
+    let n = len(s)
+    let mut i = 0
+    while i < n {
+        emit_u8(buf, cnt, char_at(s, i))
+        i += 1
+    }
+}
+
+fn copy_buf(dst: Vec, dc: Vec, src: Vec, sc: Vec) {
+    let n = buf_len(sc)
+    let mut i = 0
+    while i < n {
+        emit_u8(dst, dc, vec_get(src, i))
+        i += 1
+    }
+}
+
+fn emit_section(out: Vec, oc: Vec, id: int, sec: Vec, sc: Vec) {
+    emit_u8(out, oc, id)
+    emit_uleb(out, oc, buf_len(sc))
+    copy_buf(out, oc, sec, sc)
+}
+
+fn hex_digit(n: int) -> str {
+    if n == 0 { return "0" }
+    if n == 1 { return "1" }
+    if n == 2 { return "2" }
+    if n == 3 { return "3" }
+    if n == 4 { return "4" }
+    if n == 5 { return "5" }
+    if n == 6 { return "6" }
+    if n == 7 { return "7" }
+    if n == 8 { return "8" }
+    if n == 9 { return "9" }
+    if n == 10 { return "a" }
+    if n == 11 { return "b" }
+    if n == 12 { return "c" }
+    if n == 13 { return "d" }
+    if n == 14 { return "e" }
+    return "f"
+}
+
+fn byte_to_hex(b: int) -> str {
+    let mut x = b % 256
+    if x < 0 { x += 256 }
+    return "\\x" + hex_digit(x / 16) + hex_digit(x % 16)
+}
+
+fn write_bytes_file(path: str, buf: Vec, cnt: Vec) -> int {
+    let n = buf_len(cnt)
+    let mut cmd = "bash -c \"printf '"
+    let mut i = 0
+    let mut first = true
+    while i < n {
+        cmd = cmd + byte_to_hex(vec_get(buf, i))
+        i += 1
+        if i % 512 == 0 or i == n {
+            if first { cmd = cmd + "'\" > '" + path + "'" first = false }
+            else { cmd = cmd + "'\" >> '" + path + "'" }
+            let rc = shell(cmd)
+            if rc != 0 { return rc }
+            cmd = "bash -c \"printf '"
+        }
+    }
+    return 0
+}
+
+// --- .tib loader helpers ---
+fn tib_unesc(s: str) -> str {
+    let n = len(s)
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        let ch = char_at(s, i)
+        if ch == 92 and i + 1 < n {
+            let nx = char_at(s, i + 1)
+            if nx == 110 { out = out + "\n" }
+            else if nx == 114 { out = out + "\r" }
+            else if nx == 116 { out = out + "\t" }
+            else if nx == 112 { out = out + "|" }
+            else if nx == 92 { out = out + "\\" }
+            else { out = out + chr(nx) }
+            i += 2
+        } else {
+            out = out + chr(ch)
+            i += 1
+        }
+    }
+    return out
+}
+
+fn parse_signed_int(s: str) -> int {
+    let n = len(s)
+    if n == 0 { return 0 }
+    let mut i = 0
+    let mut neg = false
+    if char_at(s, 0) == 45 {
+        neg = true
+        i = 1
+    }
+    let mut acc = 0
+    while i < n {
+        let ch = char_at(s, i)
+        if ch >= 48 and ch <= 57 {
+            acc = acc * 10 + (ch - 48)
+        } else {
+            break
+        }
+        i += 1
+    }
+    if neg { return 0 - acc }
+    return acc
+}
+
+fn find_or_add_var(names: SVec, cnt: Vec, name: str) -> int {
+    let n = vec_get(cnt, 0)
+    let mut i = 0
+    while i < n {
+        if svec_get(names, i) == name { return i }
+        i += 1
+    }
+    svec_set(names, n, name)
+    vec_set(cnt, 0, n + 1)
+    return n
+}
+
+// --- WASM opcode helpers ---
+// Types: i32 = 0x7f (127), i64 = 0x7e (126), void = 0x40 (64)
+fn w_local_get(b: Vec, bc: Vec, idx: int) { emit_u8(b, bc, 32); emit_uleb(b, bc, idx) }
+fn w_local_set(b: Vec, bc: Vec, idx: int) { emit_u8(b, bc, 33); emit_uleb(b, bc, idx) }
+fn w_i32_const(b: Vec, bc: Vec, v: int)   { emit_u8(b, bc, 65); emit_sleb(b, bc, v) }
+fn w_i64_const(b: Vec, bc: Vec, v: int)   { emit_u8(b, bc, 66); emit_sleb(b, bc, v) }
+fn w_call(b: Vec, bc: Vec, fidx: int)     { emit_u8(b, bc, 16); emit_uleb(b, bc, fidx) }
+fn w_ext_i64(b: Vec, bc: Vec)             { emit_u8(b, bc, 173) } // i64.extend_i32_u
+
+// Compile one function's IR range [start_i, end_i) into a WASM function body
+// Local layout:
+//   0 .. param_cnt-1               : i64 params (copied into var slots)
+//   param_cnt .. param_cnt+255     : i64 virtual regs r0..r255
+//   param_cnt+256 .. param_cnt+319 : i64 named local vars 0..63
+//   pc_local = param_cnt + 320     : i32 dispatch block index
+fn emit_wasm_func_body(
+    out_code: Vec, occ: Vec,
+    ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec,
+    start_i: int, end_i: int, param_cnt: int, is_void: bool,
+    fn_names: SVec, fn_cnt: int,
+    rodata: Vec, roc: Vec
+) {
+    let body = new_buf(32768)
+    let bc = new_cnt()
+
+    // Locals declaration: 1 group of 320 i64 locals + 1 group of 1 i32 local (__pc)
+    emit_uleb(body, bc, 2)
+    emit_uleb(body, bc, 320); emit_u8(body, bc, 126) // i64
+    emit_uleb(body, bc, 4);   emit_u8(body, bc, 127) // i32 (__pc, __s0, __s1, __s2)
+
+    let reg_base = param_cnt
+    let var_base = param_cnt + 256
+    let pc_local = param_cnt + 320
+    let s0_local = param_cnt + 321
+    let s1_local = param_cnt + 322
+    let s2_local = param_cnt + 323
+
+    let var_names = new_sbuf(64)
+    let var_cnt = new_cnt()
+    let reg_is_str = new_buf(256)
+    let reg_str_off = new_buf(256)
+    let reg_str_len = new_buf(256)
+    let arg_regs = new_buf(16)
+    let mut arg_cnt = 0
+
+    // Pre-scan labels in [start_i, end_i) -> assign block id 1..blk_cnt
+    let lbl_to_blk = new_buf(1024)
+    let mut lk = 0
+    while lk < 1024 { vec_set(lbl_to_blk, lk, -1) lk += 1 }
+    let blk_starts = new_buf(256)
+    let blk_ends = new_buf(256)
+    let mut blk_cnt = 1
+    vec_set(blk_starts, 0, start_i)
+
+    let mut si = start_i
+    while si < end_i {
+        if vec_get(ir_op, si) == 19 {
+            vec_set(blk_ends, blk_cnt - 1, si)
+            vec_set(lbl_to_blk, vec_get(ir_a, si), blk_cnt)
+            vec_set(blk_starts, blk_cnt, si + 1)
+            blk_cnt += 1
+        }
+        si += 1
+    }
+    vec_set(blk_ends, blk_cnt - 1, end_i)
+
+    // Pre-bind PARAM instructions at entry
+    let mut p_idx = 0
+    let mut pi = start_i
+    while pi < end_i {
+        if vec_get(ir_op, pi) == 24 {
+            let slot = find_or_add_var(var_names, var_cnt, svec_get(ir_s, pi))
+            w_local_get(body, bc, p_idx)
+            w_local_set(body, bc, var_base + slot)
+            p_idx += 1
+        }
+        pi += 1
+    }
+
+    // __pc = 0
+    w_i32_const(body, bc, 0)
+    w_local_set(body, bc, pc_local)
+
+    // loop $dispatch (void)
+    emit_u8(body, bc, 3); emit_u8(body, bc, 64)
+
+    let mut bi = 0
+    while bi < blk_cnt {
+        // if (__pc == bi) { ... }
+        w_local_get(body, bc, pc_local)
+        w_i32_const(body, bc, bi)
+        emit_u8(body, bc, 70) // i32.eq
+        emit_u8(body, bc, 4); emit_u8(body, bc, 64) // if (void)
+
+        let mut i = vec_get(blk_starts, bi)
+        let bend = vec_get(blk_ends, bi)
+        while i < bend {
+            let op = vec_get(ir_op, i)
+            let d = vec_get(ir_dst, i)
+            let a = vec_get(ir_a, i)
+            let b = vec_get(ir_b, i)
+            let s = svec_get(ir_s, i)
+
+            if op == 1 or op == 3 {
+                w_i64_const(body, bc, a)
+                w_local_set(body, bc, reg_base + d)
+                if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+            } else if op == 2 {
+                let soff = buf_len(roc)
+                emit_raw_str(rodata, roc, s)
+                emit_u8(rodata, roc, 0) // null terminator for bare-metal len/streq
+                let slen = len(s)
+                w_i64_const(body, bc, soff)
+                w_local_set(body, bc, reg_base + d)
+                if d >= 0 and d < 256 {
+                    vec_set(reg_is_str, d, 1)
+                    vec_set(reg_str_off, d, soff)
+                    vec_set(reg_str_len, d, slen)
+                }
+            } else if op == 4 {
+                let slot = find_or_add_var(var_names, var_cnt, s)
+                w_local_get(body, bc, var_base + slot)
+                w_local_set(body, bc, reg_base + d)
+                if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+            } else if op == 5 {
+                let slot = find_or_add_var(var_names, var_cnt, s)
+                w_local_get(body, bc, reg_base + a)
+                w_local_set(body, bc, var_base + slot)
+            } else if op == 6 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 124) // i64.add
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 7 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 125) // i64.sub
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 8 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 126) // i64.mul
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 9 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 127) // i64.div_s
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 10 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 129) // i64.rem_s
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 11 {
+                if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
+                    w_i32_const(body, bc, vec_get(reg_str_off, a))
+                    w_i32_const(body, bc, vec_get(reg_str_len, a))
+                    w_call(body, bc, 1) // env.print_str
+                } else {
+                    w_local_get(body, bc, reg_base + a)
+                    w_call(body, bc, 0) // env.print_int
+                }
+            } else if op == 12 {
+                if !is_void {
+                    if a >= 0 { w_local_get(body, bc, reg_base + a) }
+                    else { w_i64_const(body, bc, 0) }
+                }
+                emit_u8(body, bc, 15) // return
+            } else if op == 13 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 81); w_ext_i64(body, bc) // i64.eq
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 14 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 82); w_ext_i64(body, bc) // i64.ne
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 15 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 83); w_ext_i64(body, bc) // i64.lt_s
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 16 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 87); w_ext_i64(body, bc) // i64.le_s
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 17 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 85); w_ext_i64(body, bc) // i64.gt_s
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 18 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 89); w_ext_i64(body, bc) // i64.ge_s
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 20 {
+                let target_blk = vec_get(lbl_to_blk, a)
+                w_i32_const(body, bc, target_blk)
+                w_local_set(body, bc, pc_local)
+                emit_u8(body, bc, 12); emit_uleb(body, bc, 1) // br $dispatch
+            } else if op == 21 {
+                let target_blk = vec_get(lbl_to_blk, b)
+                w_local_get(body, bc, reg_base + a)
+                emit_u8(body, bc, 80) // i64.eqz
+                emit_u8(body, bc, 4); emit_u8(body, bc, 64) // if (void)
+                w_i32_const(body, bc, target_blk)
+                w_local_set(body, bc, pc_local)
+                emit_u8(body, bc, 12); emit_uleb(body, bc, 2) // br $dispatch
+                emit_u8(body, bc, 11) // end if
+            } else if op == 25 {
+                vec_set(arg_regs, arg_cnt, a)
+                arg_cnt += 1
+            } else if op == 26 {
+                if s == "char_at" and arg_cnt == 2 {
+                    let a0 = vec_get(arg_regs, 0)
+                    let a1 = vec_get(arg_regs, 1)
+                    arg_cnt = 0
+                    w_local_get(body, bc, reg_base + a0); emit_u8(body, bc, 167) // i32.wrap_i64
+                    w_local_get(body, bc, reg_base + a1); emit_u8(body, bc, 167) // i32.wrap_i64
+                    emit_u8(body, bc, 106)                                       // i32.add
+                    emit_u8(body, bc, 45); emit_u8(body, bc, 0); emit_u8(body, bc, 0) // i32.load8_u
+                    w_ext_i64(body, bc)                                          // i64.extend_i32_u
+                    w_local_set(body, bc, reg_base + d)
+                    if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+                } else if s == "len" and arg_cnt == 1 {
+                    let a0 = vec_get(arg_regs, 0)
+                    arg_cnt = 0
+                    w_i32_const(body, bc, 0); w_local_set(body, bc, s0_local)
+                    emit_u8(body, bc, 2); emit_u8(body, bc, 64) // block (void)
+                    emit_u8(body, bc, 3); emit_u8(body, bc, 64) // loop (void)
+                    w_local_get(body, bc, reg_base + a0); emit_u8(body, bc, 167)
+                    w_local_get(body, bc, s0_local); emit_u8(body, bc, 106)
+                    emit_u8(body, bc, 45); emit_u8(body, bc, 0); emit_u8(body, bc, 0)
+                    emit_u8(body, bc, 69) // i32.eqz
+                    emit_u8(body, bc, 13); emit_uleb(body, bc, 1) // br_if block
+                    w_local_get(body, bc, s0_local); w_i32_const(body, bc, 1); emit_u8(body, bc, 106)
+                    w_local_set(body, bc, s0_local)
+                    emit_u8(body, bc, 12); emit_uleb(body, bc, 0) // br loop
+                    emit_u8(body, bc, 11) // end loop
+                    emit_u8(body, bc, 11) // end block
+                    w_local_get(body, bc, s0_local); w_ext_i64(body, bc)
+                    w_local_set(body, bc, reg_base + d)
+                    if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+                } else if s == "streq" and arg_cnt == 2 {
+                    let a0 = vec_get(arg_regs, 0)
+                    let a1 = vec_get(arg_regs, 1)
+                    arg_cnt = 0
+                    w_i32_const(body, bc, 0); w_local_set(body, bc, s0_local)
+                    w_i64_const(body, bc, 0); w_local_set(body, bc, reg_base + d)
+                    emit_u8(body, bc, 2); emit_u8(body, bc, 64) // block (void)
+                    emit_u8(body, bc, 3); emit_u8(body, bc, 64) // loop (void)
+                    // s1 = a0[s0]
+                    w_local_get(body, bc, reg_base + a0); emit_u8(body, bc, 167)
+                    w_local_get(body, bc, s0_local); emit_u8(body, bc, 106)
+                    emit_u8(body, bc, 45); emit_u8(body, bc, 0); emit_u8(body, bc, 0)
+                    w_local_set(body, bc, s1_local)
+                    // s2 = a1[s0]
+                    w_local_get(body, bc, reg_base + a1); emit_u8(body, bc, 167)
+                    w_local_get(body, bc, s0_local); emit_u8(body, bc, 106)
+                    emit_u8(body, bc, 45); emit_u8(body, bc, 0); emit_u8(body, bc, 0)
+                    w_local_set(body, bc, s2_local)
+                    // if s1 != s2 -> return 0
+                    w_local_get(body, bc, s1_local); w_local_get(body, bc, s2_local)
+                    emit_u8(body, bc, 71) // i32.ne
+                    emit_u8(body, bc, 13); emit_uleb(body, bc, 1) // br_if block (d is already 0)
+                    // if s1 == 0 -> d = 1; break
+                    w_local_get(body, bc, s1_local); emit_u8(body, bc, 69) // i32.eqz
+                    emit_u8(body, bc, 4); emit_u8(body, bc, 64) // if (void)
+                    w_i64_const(body, bc, 1); w_local_set(body, bc, reg_base + d)
+                    emit_u8(body, bc, 12); emit_uleb(body, bc, 2) // br block
+                    emit_u8(body, bc, 11) // end if
+                    // s0 += 1; continue
+                    w_local_get(body, bc, s0_local); w_i32_const(body, bc, 1); emit_u8(body, bc, 106)
+                    w_local_set(body, bc, s0_local)
+                    emit_u8(body, bc, 12); emit_uleb(body, bc, 0) // br loop
+                    emit_u8(body, bc, 11) // end loop
+                    emit_u8(body, bc, 11) // end block
+                    if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+                } else {
+                    let mut k = 0
+                    while k < arg_cnt {
+                        w_local_get(body, bc, reg_base + vec_get(arg_regs, k))
+                        k += 1
+                    }
+                    arg_cnt = 0
+                    let mut fidx = 3
+                    let mut fi = 0
+                    while fi < fn_cnt {
+                        if svec_get(fn_names, fi) == s { fidx = 3 + fi }
+                        fi += 1
+                    }
+                    w_call(body, bc, fidx)
+                    w_local_set(body, bc, reg_base + d)
+                    if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+                }
+            } else if op == 27 {
+                if !is_void { w_i64_const(body, bc, 0) }
+                emit_u8(body, bc, 15) // return
+            } else if op == 28 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 131) // i64.and
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 29 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 132) // i64.or
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 30 {
+                w_local_get(body, bc, reg_base + a)
+                emit_u8(body, bc, 80); w_ext_i64(body, bc) // i64.eqz
+                w_local_set(body, bc, reg_base + d)
+            }
+            i += 1
+        }
+
+        // Fallthrough to next block
+        if bi + 1 < blk_cnt {
+            w_i32_const(body, bc, bi + 1)
+            w_local_set(body, bc, pc_local)
+        } else {
+            if !is_void { w_i64_const(body, bc, 0) }
+            emit_u8(body, bc, 15) // return
+        }
+        emit_u8(body, bc, 11) // end if
+        bi += 1
+    }
+
+    emit_u8(body, bc, 11) // end loop
+    if !is_void { w_i64_const(body, bc, 0) }
+    emit_u8(body, bc, 11) // end func
+
+    emit_uleb(out_code, occ, buf_len(bc))
+    copy_buf(out_code, occ, body, bc)
+}
+
+// --- Entry point ---
+if args_len() < 2 {
+    print("Usage: ti-ir-wasm <input.tib> [-o <out.wasm>]")
+    exit(1)
+}
+
+let in_path = args_get(1)
+let mut out_path = "out.wasm"
+if args_len() >= 4 and args_get(2) == "-o" {
+    out_path = args_get(3)
+}
+
+if !fs_exists(in_path) {
+    print("Error: cannot read .tib file: " + in_path)
+    exit(1)
+}
+
+let text = fs_read(in_path)
+let tn = len(text)
+let mut ti = 0
+let mut first = true
+let ir_op = vec_new()
+let ir_dst = vec_new()
+let ir_a = vec_new()
+let ir_b = vec_new()
+let ir_s = svec_new()
+let mut ir_cnt = 0
+
+while ti < tn {
+    let mut line = ""
+    while ti < tn and char_at(text, ti) != 10 {
+        if char_at(text, ti) != 13 { line = line + chr(char_at(text, ti)) }
+        ti += 1
+    }
+    if ti < tn and char_at(text, ti) == 10 { ti += 1 }
+    if first {
+        if line != "TIB" { print("Error: invalid .tib header") exit(1) }
+        first = false
+        continue
+    }
+    if len(line) == 0 { continue }
+    let mut p = 0
+    let ln = len(line)
+    let mut fld = 0
+    let mut f0 = ""
+    let mut f1 = ""
+    let mut f2 = ""
+    let mut f3 = ""
+    let mut f4 = ""
+    while p < ln {
+        let ch = char_at(line, p)
+        if ch == 124 and fld < 4 { fld += 1 }
+        else {
+            if fld == 0 { f0 = f0 + chr(ch) }
+            else if fld == 1 { f1 = f1 + chr(ch) }
+            else if fld == 2 { f2 = f2 + chr(ch) }
+            else if fld == 3 { f3 = f3 + chr(ch) }
+            else { f4 = f4 + chr(ch) }
+        }
+        p += 1
+    }
+    vec_push(ir_op, parse_signed_int(f0))
+    vec_push(ir_dst, parse_signed_int(f1))
+    vec_push(ir_a, parse_signed_int(f2))
+    vec_push(ir_b, parse_signed_int(f3))
+    svec_push(ir_s, tib_unesc(f4))
+    ir_cnt += 1
+}
+
+// Discover top-level end (first FUNC) and all user functions
+let mut main_end = ir_cnt
+let fn_names = new_sbuf(128)
+let fn_params = new_buf(128)
+let fn_start = new_buf(128)
+let fn_end = new_buf(128)
+let mut fn_cnt = 0
+
+let mut scan = 0
+while scan < ir_cnt {
+    let sop = vec_get(ir_op, scan)
+    if sop == 22 {
+        if fn_cnt == 0 { main_end = scan }
+        svec_set(fn_names, fn_cnt, svec_get(ir_s, scan))
+        vec_set(fn_params, fn_cnt, vec_get(ir_a, scan))
+        vec_set(fn_start, fn_cnt, scan + 1)
+    } else if sop == 23 {
+        vec_set(fn_end, fn_cnt, scan)
+        fn_cnt += 1
+    }
+    scan += 1
+}
+
+// Build Code section + collect rodata strings
+let rodata = new_buf(8192)
+let roc = new_cnt()
+let code_sec = new_buf(65536)
+let csc = new_cnt()
+emit_uleb(code_sec, csc, 1 + fn_cnt) // _start + user funcs
+
+emit_wasm_func_body(code_sec, csc, ir_op, ir_dst, ir_a, ir_b, ir_s, 0, main_end, 0, true, fn_names, fn_cnt, rodata, roc)
+
+let mut fi = 0
+while fi < fn_cnt {
+    emit_wasm_func_body(
+        code_sec, csc, ir_op, ir_dst, ir_a, ir_b, ir_s,
+        vec_get(fn_start, fi), vec_get(fn_end, fi), vec_get(fn_params, fi), false,
+        fn_names, fn_cnt, rodata, roc
+    )
+    fi += 1
+}
+
+// Type section (id 1):
+//   type 0: (i64) -> ()          [env.print_int]
+//   type 1: (i32, i32) -> ()     [env.print_str]
+//   type 2: () -> ()             [_start]
+//   type 3+i: (i64 * params) -> (i64)
+let type_sec = new_buf(2048)
+let tsc = new_cnt()
+emit_uleb(type_sec, tsc, 3 + fn_cnt)
+// type 0
+emit_u8(type_sec, tsc, 96); emit_uleb(type_sec, tsc, 1); emit_u8(type_sec, tsc, 126); emit_uleb(type_sec, tsc, 0)
+// type 1
+emit_u8(type_sec, tsc, 96); emit_uleb(type_sec, tsc, 2); emit_u8(type_sec, tsc, 127); emit_u8(type_sec, tsc, 127); emit_uleb(type_sec, tsc, 0)
+// type 2
+emit_u8(type_sec, tsc, 96); emit_uleb(type_sec, tsc, 0); emit_uleb(type_sec, tsc, 0)
+let mut ti2 = 0
+while ti2 < fn_cnt {
+    let pc = vec_get(fn_params, ti2)
+    emit_u8(type_sec, tsc, 96)
+    emit_uleb(type_sec, tsc, pc)
+    let mut pk = 0
+    while pk < pc { emit_u8(type_sec, tsc, 126) pk += 1 }
+    emit_uleb(type_sec, tsc, 1); emit_u8(type_sec, tsc, 126)
+    ti2 += 1
+}
+
+// Import section (id 2): env.print_int (func 0), env.print_str (func 1)
+let imp_sec = new_buf(512)
+let isc = new_cnt()
+emit_uleb(imp_sec, isc, 2)
+emit_str(imp_sec, isc, "env"); emit_str(imp_sec, isc, "print_int"); emit_u8(imp_sec, isc, 0); emit_uleb(imp_sec, isc, 0)
+emit_str(imp_sec, isc, "env"); emit_str(imp_sec, isc, "print_str"); emit_u8(imp_sec, isc, 0); emit_uleb(imp_sec, isc, 1)
+
+// Function section (id 3): _start (type 2) + user funcs (type 3+i)
+let fn_sec = new_buf(512)
+let fsc = new_cnt()
+emit_uleb(fn_sec, fsc, 1 + fn_cnt)
+emit_uleb(fn_sec, fsc, 2)
+let mut fsi = 0
+while fsi < fn_cnt { emit_uleb(fn_sec, fsc, 3 + fsi) fsi += 1 }
+
+// Memory section (id 5): 1 page (64 KB)
+let mem_sec = new_buf(64)
+let msc = new_cnt()
+emit_uleb(mem_sec, msc, 1); emit_u8(mem_sec, msc, 0); emit_uleb(mem_sec, msc, 1)
+
+// Export section (id 7): memory, _start, and user funcs
+let exp_sec = new_buf(2048)
+let esc = new_cnt()
+emit_uleb(exp_sec, esc, 2 + fn_cnt)
+emit_str(exp_sec, esc, "memory"); emit_u8(exp_sec, esc, 2); emit_uleb(exp_sec, esc, 0)
+emit_str(exp_sec, esc, "_start"); emit_u8(exp_sec, esc, 0); emit_uleb(exp_sec, esc, 2)
+let mut exi = 0
+while exi < fn_cnt {
+    emit_str(exp_sec, esc, svec_get(fn_names, exi))
+    emit_u8(exp_sec, esc, 0)
+    emit_uleb(exp_sec, esc, 3 + exi)
+    exi += 1
+}
+
+// Assemble final .wasm module
+let wasm = new_buf(81920)
+let wc = new_cnt()
+// \0asm + version 1
+emit_u8(wasm, wc, 0); emit_u8(wasm, wc, 97); emit_u8(wasm, wc, 115); emit_u8(wasm, wc, 109)
+emit_u8(wasm, wc, 1); emit_u8(wasm, wc, 0);  emit_u8(wasm, wc, 0);   emit_u8(wasm, wc, 0)
+
+emit_section(wasm, wc, 1, type_sec, tsc)
+emit_section(wasm, wc, 2, imp_sec, isc)
+emit_section(wasm, wc, 3, fn_sec, fsc)
+emit_section(wasm, wc, 5, mem_sec, msc)
+emit_section(wasm, wc, 7, exp_sec, esc)
+emit_section(wasm, wc, 10, code_sec, csc)
+
+if buf_len(roc) > 0 {
+    let data_sec = new_buf(16384)
+    let dsc = new_cnt()
+    emit_uleb(data_sec, dsc, 1) // 1 active segment
+    emit_u8(data_sec, dsc, 0)   // mem index 0
+    emit_u8(data_sec, dsc, 65); emit_sleb(data_sec, dsc, 0); emit_u8(data_sec, dsc, 11) // i32.const 0; end
+    emit_uleb(data_sec, dsc, buf_len(roc))
+    copy_buf(data_sec, dsc, rodata, roc)
+    emit_section(wasm, wc, 11, data_sec, dsc)
+}
+
+let rc = write_bytes_file(out_path, wasm, wc)
+if rc == 0 {
+    print("Built IR->WebAssembly (.wasm): " + out_path + " (" + int_to_str(buf_len(wc)) + " bytes, " + int_to_str(buf_len(roc)) + " bytes rodata, unified .tib IR)")
+} else {
+    print("ti-ir-wasm failed (exit " + int_to_str(rc) + ")")
+    exit(1)
+}

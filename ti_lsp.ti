@@ -1,26 +1,171 @@
 // ti_lsp.ti — Lightweight Titanium Language Server (LSP) over JSON-RPC stdio
 // Zero Python, pure Titanium.
 //
-// Handles: initialize, initialized, textDocument/didOpen, textDocument/didChange, shutdown, exit
-// Publishes real diagnostics by running `ti-ir` check on the document text.
+// Handles: initialize, initialized, textDocument/didOpen, textDocument/didChange,
+//          textDocument/definition, textDocument/hover, textDocument/completion,
+//          textDocument/formatting, shutdown, exit
+// Publishes real diagnostics from `ti-ir` AND live capability warnings from `ti-cap`.
 
 fn send_lsp(body: str) {
     print("Content-Length: " + int_to_str(len(body)) + "\r\n\r\n" + body)
 }
 
-fn find_engine() -> str {
-    let ev = env_get("TI_ENGINE_BIN", "")
+fn find_bin_lsp(ev_name: str, name: str) -> str {
+    let ev = env_get(ev_name, "")
     if len(ev) > 0 and fs_exists(ev) { return ev }
-    if fs_exists("./bin/ti-ir") { return "./bin/ti-ir" }
-    if fs_exists("./ti-ir") { return "./ti-ir" }
-    return "ti-ir"
+    if fs_exists("./bin/" + name) { return "./bin/" + name }
+    if fs_exists("./" + name) { return "./" + name }
+    return name
+}
+
+fn is_id_ch(c: int) -> bool {
+    return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 95
+}
+
+fn find_symbol_decl_line(text: str, sym: str) -> int {
+    let n = len(text)
+    let mut i = 0
+    let mut line_no = 0
+    while i < n {
+        let ls = i
+        while i < n and char_at(text, i) != 10 { i += 1 }
+        let line = substr(text, ls, i - ls)
+        if i < n { i += 1 }
+        if str_contains(line, "fn " + sym + "(") or str_contains(line, "fn " + sym + " ") or str_contains(line, "struct " + sym) or str_contains(line, "enum " + sym) {
+            return line_no
+        }
+        line_no += 1
+    }
+    return -1
+}
+
+fn find_symbol_sig(text: str, sym: str) -> str {
+    let n = len(text)
+    let mut i = 0
+    while i < n {
+        let ls = i
+        while i < n and char_at(text, i) != 10 { i += 1 }
+        let line = substr(text, ls, i - ls)
+        if i < n { i += 1 }
+        if str_contains(line, "fn " + sym + "(") or str_contains(line, "struct " + sym) or str_contains(line, "enum " + sym) {
+            return line
+        }
+    }
+    return ""
+}
+
+fn vec_has_str(v: SVec, s: str) -> bool {
+    let n = svec_len(v)
+    let mut i = 0
+    while i < n {
+        if svec_get(v, i) == s { return true }
+        i += 1
+    }
+    return false
+}
+
+fn collect_completions(text: str, prefix: str, as_json: bool) -> str {
+    let mut seen = "|"
+    let mut out = ""
+    if as_json { out = "[" }
+    let mut cnt = 0
+    // Core keywords & builtins (kind 14 = Keyword, 3 = Function)
+    let kw = "fn let mut if else while for in return struct enum match import use true false and or not"
+    let bi = "print len char_at substr streq int_to_str parse_int mmap_alloc munmap mem_read64 mem_write64 mem_read8 mem_write8 os_write os_read os_vec_new os_vec_push os_vec_get os_vec_set os_vec_len os_vec_free os_map_new os_map_set os_map_get os_map_free os_ring_new os_ring_push os_ring_pop os_slab_new os_slab_alloc os_bitset_new os_bitset_set os_bitset_get"
+    let mut pass = 0
+    while pass < 2 {
+        let mut src = kw
+        let mut kind = 14
+        if pass == 1 { src = bi kind = 3 }
+        let sn = len(src)
+        let mut i = 0
+        while i < sn {
+            while i < sn and char_at(src, i) == 32 { i += 1 }
+            let st = i
+            while i < sn and char_at(src, i) != 32 { i += 1 }
+            if i > st {
+                let w = substr(src, st, i - st)
+                if (len(prefix) == 0 or str_starts_with(w, prefix)) and not str_contains(seen, "|" + w + "|") {
+                    seen = seen + w + "|"
+                    if as_json {
+                        if cnt > 0 { out = out + "," }
+                        out = out + "{\"label\":\"" + json_escape(w) + "\",\"kind\":" + int_to_str(kind) + "}"
+                    } else {
+                        if cnt > 0 { out = out + "\n" }
+                        out = out + w
+                    }
+                    cnt += 1
+                }
+            }
+        }
+        pass += 1
+    }
+    // Local fn / struct / enum declarations
+    let n = len(text)
+    let mut i = 0
+    while i < n {
+        let ls = i
+        while i < n and char_at(text, i) != 10 { i += 1 }
+        let line = substr(text, ls, i - ls)
+        if i < n { i += 1 }
+        let ln = len(line)
+        let mut j = 0
+        while j < ln and (char_at(line, j) == 32 or char_at(line, j) == 9) { j += 1 }
+        let mut skip = 0
+        let mut dk = 3
+        if j + 3 <= ln and substr(line, j, 3) == "fn " { skip = 3 dk = 3 }
+        else if j + 7 <= ln and substr(line, j, 7) == "struct " { skip = 7 dk = 22 }
+        else if j + 5 <= ln and substr(line, j, 5) == "enum " { skip = 5 dk = 13 }
+        if skip > 0 {
+            let st = j + skip
+            let mut e = st
+            while e < ln and is_id_ch(char_at(line, e)) { e += 1 }
+            if e > st {
+                let nm = substr(line, st, e - st)
+                if (len(prefix) == 0 or str_starts_with(nm, prefix)) and not str_contains(seen, "|" + nm + "|") {
+                    seen = seen + nm + "|"
+                    if as_json {
+                        if cnt > 0 { out = out + "," }
+                        out = out + "{\"label\":\"" + json_escape(nm) + "\",\"kind\":" + int_to_str(dk) + "}"
+                    } else {
+                        if cnt > 0 { out = out + "\n" }
+                        out = out + nm
+                    }
+                    cnt += 1
+                }
+            }
+        }
+    }
+    if as_json { out = out + "]" }
+    return out
+}
+
+fn completions_json(text: str, prefix: str) -> str {
+    return collect_completions(text, prefix, true)
+}
+
+fn format_source_via_compiler(text: str) -> str {
+    let tmp_in = "/tmp/ti_lsp_fmt.ti"
+    let tmp_out = "/tmp/ti_lsp_fmt_out.ti"
+    fs_write(tmp_in, text)
+    let comp = find_bin_lsp("TI_COMPILER_BIN", "titanium")
+    let rc = shell("'" + comp + "' fmt '" + tmp_in + "' --stdout > '" + tmp_out + "' 2>/dev/null")
+    let mut res = text
+    if rc == 0 and fs_exists(tmp_out) {
+        let got = fs_read(tmp_out)
+        if len(got) > 0 { res = got }
+    }
+    fs_remove(tmp_in)
+    fs_remove(tmp_out)
+    return res
 }
 
 fn check_and_publish(uri: str, text: str) {
     let tmp_ti = "/tmp/ti_lsp_buf.ti"
     let tmp_out = "/tmp/ti_lsp_diag.txt"
+    let tmp_cap = "/tmp/ti_lsp_cap.txt"
     fs_write(tmp_ti, text)
-    let eng = find_engine()
+    let eng = find_bin_lsp("TI_ENGINE_BIN", "ti-ir")
     shell("'" + eng + "' '" + tmp_ti + "' > '" + tmp_out + "' 2>&1")
     let out = fs_read(tmp_out)
     let mut diags = "["
@@ -36,8 +181,36 @@ fn check_and_publish(uri: str, text: str) {
             if not first { diags = diags + "," }
             first = false
             diags = diags + "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}},\"severity\":1,\"source\":\"titanium\",\"message\":\"" + json_escape(line) + "\"}"
+        } else if str_starts_with(line, "warning[") {
+            if not first { diags = diags + "," }
+            first = false
+            diags = diags + "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}},\"severity\":2,\"source\":\"titanium\",\"message\":\"" + json_escape(line) + "\"}"
         }
     }
+
+    // Live capability diagnostics via ti-cap when titanium.toml is present
+    if fs_exists("titanium.toml") {
+        let cap_bin = find_bin_lsp("TI_CAP_BIN", "ti-cap")
+        shell("'" + cap_bin + "' '" + tmp_ti + "' --manifest titanium.toml > '" + tmp_cap + "' 2>&1")
+        if fs_exists(tmp_cap) {
+            let cout = fs_read(tmp_cap)
+            let cn = len(cout)
+            let mut ci = 0
+            while ci < cn {
+                let cs = ci
+                while ci < cn and char_at(cout, ci) != 10 { ci += 1 }
+                let cline = substr(cout, cs, ci - cs)
+                if ci < cn { ci += 1 }
+                if str_starts_with(cline, "error[CapabilityError]") {
+                    if not first { diags = diags + "," }
+                    first = false
+                    diags = diags + "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}},\"severity\":2,\"source\":\"ti-cap\",\"message\":\"" + json_escape(cline) + "\"}"
+                }
+            }
+            fs_remove(tmp_cap)
+        }
+    }
+
     diags = diags + "]"
     let notif = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"" + json_escape(uri) + "\",\"diagnostics\":" + diags + "}}"
     send_lsp(notif)
@@ -48,13 +221,48 @@ fn check_and_publish(uri: str, text: str) {
 if args_len() >= 2 and args_get(1) == "--check" and args_len() >= 3 {
     let p = args_get(2)
     check_and_publish("file://" + p, fs_read(p))
+} else if args_len() >= 2 and args_get(1) == "--hover" and args_len() >= 4 {
+    let p = args_get(2)
+    let sym = args_get(3)
+    if fs_exists(p) {
+        let sig = find_symbol_sig(fs_read(p), sym)
+        if len(sig) > 0 { print(sig) }
+        else { print("No definition found for '" + sym + "'") }
+    }
+} else if args_len() >= 2 and args_get(1) == "--def" and args_len() >= 4 {
+    let p = args_get(2)
+    let sym = args_get(3)
+    if fs_exists(p) {
+        let ln = find_symbol_decl_line(fs_read(p), sym)
+        if ln >= 0 { print(p + ":" + int_to_str(ln + 1)) }
+        else { print("No definition found for '" + sym + "'") }
+    }
+} else if args_len() >= 2 and args_get(1) == "--complete" and args_len() >= 3 {
+    let p = args_get(2)
+    let mut pref = ""
+    if args_len() >= 4 { pref = args_get(3) }
+    if fs_exists(p) {
+        let res = collect_completions(fs_read(p), pref, false)
+        if len(res) > 0 { print(res) }
+    }
+} else if args_len() >= 2 and args_get(1) == "--fmt" and args_len() >= 3 {
+    let p = args_get(2)
+    if fs_exists(p) {
+        print(format_source_via_compiler(fs_read(p)))
+    }
 } else if args_len() >= 2 and (args_get(1) == "--help" or args_get(1) == "-h") {
     print("Titanium LSP (JSON-RPC stdio)")
     print("Usage:")
-    print("  ti-lsp                   Start JSON-RPC stdio server")
-    print("  ti-lsp --check <file.ti> Emit LSP diagnostics notification once")
+    print("  ti-lsp                          Start JSON-RPC stdio server")
+    print("  ti-lsp --check <file.ti>        Emit LSP diagnostics notification once")
+    print("  ti-lsp --hover <file> <sym>     Print signature for symbol")
+    print("  ti-lsp --def <file> <sym>       Print definition file:line for symbol")
+    print("  ti-lsp --complete <file> [pre]  List completion candidates")
+    print("  ti-lsp --fmt <file.ti>          Print formatted source")
 } else {
     let mut running = true
+    let mut last_doc_text = ""
+    let mut last_doc_uri = ""
     while running {
         let line = input_line("")
         if len(line) == 0 {
@@ -63,7 +271,7 @@ if args_len() >= 2 and args_get(1) == "--check" and args_len() >= 3 {
             let id = json_get(line, "id")
             let mut rid = "1"
             if len(id) > 0 { rid = id }
-            send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":{\"capabilities\":{\"textDocumentSync\":1}}}")
+            send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"_\"]},\"documentFormattingProvider\":true}}}")
         } else if str_contains(line, "\"shutdown\"") {
             let id = json_get(line, "id")
             let mut rid = "2"
@@ -75,8 +283,44 @@ if args_len() >= 2 and args_get(1) == "--check" and args_len() >= 3 {
             let uri = json_get_path(line, "params.textDocument.uri")
             let txt = json_get_path(line, "params.textDocument.text")
             if len(uri) > 0 {
+                last_doc_uri = uri
+                last_doc_text = txt
                 check_and_publish(uri, txt)
             }
+        } else if str_contains(line, "textDocument/hover") {
+            let id = json_get(line, "id")
+            let mut rid = "3"
+            if len(id) > 0 { rid = id }
+            let sym = json_get_path(line, "params.symbol")
+            let sig = find_symbol_sig(last_doc_text, sym)
+            if len(sig) > 0 {
+                send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":{\"contents\":\"" + json_escape(sig) + "\"}}")
+            } else {
+                send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":null}")
+            }
+        } else if str_contains(line, "textDocument/definition") {
+            let id = json_get(line, "id")
+            let mut rid = "4"
+            if len(id) > 0 { rid = id }
+            let sym = json_get_path(line, "params.symbol")
+            let ln = find_symbol_decl_line(last_doc_text, sym)
+            if ln >= 0 {
+                send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":{\"uri\":\"" + json_escape(last_doc_uri) + "\",\"range\":{\"start\":{\"line\":" + int_to_str(ln) + ",\"character\":0},\"end\":{\"line\":" + int_to_str(ln) + ",\"character\":1}}}}")
+            } else {
+                send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":null}")
+            }
+        } else if str_contains(line, "textDocument/completion") {
+            let id = json_get(line, "id")
+            let mut rid = "5"
+            if len(id) > 0 { rid = id }
+            let pref = json_get_path(line, "params.prefix")
+            send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":{\"isIncomplete\":false,\"items\":" + completions_json(last_doc_text, pref) + "}}")
+        } else if str_contains(line, "textDocument/formatting") {
+            let id = json_get(line, "id")
+            let mut rid = "6"
+            if len(id) > 0 { rid = id }
+            let formatted = format_source_via_compiler(last_doc_text)
+            send_lsp("{\"jsonrpc\":\"2.0\",\"id\":" + rid + ",\"result\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":999999,\"character\":0}},\"newText\":\"" + json_escape(formatted) + "\"}]}")
         }
     }
 }
