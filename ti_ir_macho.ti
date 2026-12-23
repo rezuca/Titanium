@@ -74,10 +74,12 @@ fn emit_u8(buf: Vec, cnt: Vec, v: int) {
 }
 
 fn emit_u32(buf: Vec, cnt: Vec, v: int) {
-    emit_u8(buf, cnt, v % 256)
-    emit_u8(buf, cnt, (v / 256) % 256)
-    emit_u8(buf, cnt, (v / 65536) % 256)
-    emit_u8(buf, cnt, (v / 16777216) % 256)
+    let mut u = v
+    if u < 0 { u = u + 4294967296 }
+    emit_u8(buf, cnt, u % 256)
+    emit_u8(buf, cnt, (u / 256) % 256)
+    emit_u8(buf, cnt, (u / 65536) % 256)
+    emit_u8(buf, cnt, (u / 16777216) % 256)
 }
 
 fn emit_u64(buf: Vec, cnt: Vec, v: int) {
