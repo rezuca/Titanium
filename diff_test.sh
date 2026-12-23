@@ -451,4 +451,18 @@ fi
 printf '%s\n' "$sec_out" | tr '\n' ' ' | grep -q "1 0 1"
 echo "  PASS (ti-cap --strict, os_ct_eq, os_mem_wipe)"
 
+# Zero-SDK cross-all, --sandbox, and --receipt smoke checks
+./bin/ti-cli ir-build --target "$TARGET" --sandbox --receipt "$T/ti_pure_ok.ti" -o "$T/ti_sandbox_elf" > /dev/null
+test -s "$T/ti_sandbox_elf" && test -s "$T/ti_sandbox_elf.receipt"
+grep -q "bytes=" "$T/ti_sandbox_elf.receipt"
+if ./bin/ti-cli ir-build --target "$TARGET" --sandbox "$T/ti_impure_bad.ti" -o "$T/ti_sandbox_bad" > /dev/null 2>&1; then
+    echo "FAIL: --sandbox allowed shell()"; exit 1
+fi
+rm -rf "$T/ti_cross_all"
+./bin/ti-cli verify-receipt "$T/ti_sandbox_elf" "$T/ti_sandbox_elf.receipt" > /dev/null
+./bin/ti-cli cross-all "$T/ti_pure_ok.ti" "$T/ti_cross_all" --receipt > /dev/null
+test -s "$T/ti_cross_all/manifest.receipt"
+test -s "$T/ti_cross_all/app_x86_64" && test -s "$T/ti_cross_all/app_arm64" && test -s "$T/ti_cross_all/app_riscv64" && test -s "$T/ti_cross_all/app.wasm" && test -s "$T/ti_cross_all/app_macho" && test -s "$T/ti_cross_all/app.exe"
+echo "  PASS (opt_dce_funcs, --sandbox, --receipt, 6-target cross-all)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -147,8 +147,9 @@ fn completions_json(text: str, prefix: str) -> str {
 }
 
 fn format_source_via_compiler(text: str) -> str {
-    let tmp_in = "/tmp/ti_lsp_fmt.ti"
-    let tmp_out = "/tmp/ti_lsp_fmt_out.ti"
+    let tdir = env_get("TMPDIR", "/tmp")
+    let tmp_in = tdir + "/ti_lsp_fmt.ti"
+    let tmp_out = tdir + "/ti_lsp_fmt_out.ti"
     fs_write(tmp_in, text)
     let comp = find_bin_lsp("TI_COMPILER_BIN", "titanium")
     let rc = shell("'" + comp + "' fmt '" + tmp_in + "' --stdout > '" + tmp_out + "' 2>/dev/null")
@@ -163,9 +164,10 @@ fn format_source_via_compiler(text: str) -> str {
 }
 
 fn check_and_publish(uri: str, text: str) {
-    let tmp_ti = "/tmp/ti_lsp_buf.ti"
-    let tmp_out = "/tmp/ti_lsp_diag.txt"
-    let tmp_cap = "/tmp/ti_lsp_cap.txt"
+    let tdir = env_get("TMPDIR", "/tmp")
+    let tmp_ti = tdir + "/ti_lsp_buf.ti"
+    let tmp_out = tdir + "/ti_lsp_diag.txt"
+    let tmp_cap = tdir + "/ti_lsp_cap.txt"
     fs_write(tmp_ti, text)
     let eng = find_bin_lsp("TI_ENGINE_BIN", "ti-ir")
     shell("'" + eng + "' '" + tmp_ti + "' > '" + tmp_out + "' 2>&1")

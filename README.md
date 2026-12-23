@@ -15,7 +15,7 @@ A standalone, self-hosted systems programming language, optimizing 3AC IR byteco
   - Local basic-block CSE with `LOAD` forwarding (`opt_cse`)
   - Direct self-tail-call optimization (`opt_tco`) using non-aliasing param snapshots
   - Pure leaf-function inlining (`opt_inline_leaf`)
-  - Loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), peephole jump elimination & jump-to-jump threading (`opt_peephole_jumps`), and self-comparison identity folding
+  - Loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), peephole jump elimination & jump-to-jump threading (`opt_peephole_jumps`), dead-function elimination (`opt_dce_funcs`), and self-comparison identity folding
 - **Unified `.tib` IR Backends (`ti_ir_x64.ti`, `ti_ir_arm64.ti`, `ti_ir_riscv64.ti`, `ti_ir_wasm.ti`, `ti_ir_macho.ti`, `ti_ir_pe.ti`)**:
   - **W^X split ELF64 `PT_LOAD` segments** (`R E` code, `R` non-exec `.rodata`, `PT_GNU_STACK` `RW`).
   - **5-register Poletto–Sarkar linear-scan register allocation** with loop-aware live interval extension (`rbx`/`r12`–`r15`, `x19`–`x23`, `s1`–`s5`).
@@ -52,7 +52,9 @@ sh build.sh
 ./bin/ti-cli ir-build --target wasm    enum_str_demo.ti -o enum_str.wasm
 ./bin/ti-cli ir-build --target macho   example.ti -o example_macho
 ./bin/ti-cli ir-build --target pe      example.ti -o example.exe
-./bin/ti-cli ir-build --target x86_64 --auto-drop os_sys_demo.ti -o os_sys_x64
+./bin/ti-cli ir-build --target x86_64 --auto-drop --sandbox --receipt os_sys_demo.ti -o os_sys_x64
+./bin/ti-cli cross-all example.ti dist --receipt
+./bin/ti-cli verify-receipt os_sys_x64 os_sys_x64.receipt
 ./bin/ti-cli emit-tib example.ti -o example.tib
 ./bin/ti-cli info example.tib
 ./bin/ti-cli ir example.ti

@@ -155,6 +155,18 @@ fn sh_quote(s: str) -> str {
     return out + "'"
 }
 
+fn write_build_receipt(src: str, arch: str, out_p: str) {
+    let rc_path = out_p + ".receipt"
+    let sh_cmd = "sz=$(wc -c < " + sh_quote(out_p) + " | tr -d ' '); " +
+        "if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum " + sh_quote(out_p) + " | cut -d' ' -f1); else h=unavailable; fi; " +
+        "printf 'source=%s\\ntarget=%s\\noutput=%s\\nbytes=%s\\nsha256=%s\\n' " +
+        sh_quote(src) + " " + sh_quote(arch) + " " + sh_quote(out_p) + " \"$sz\" \"$h\" > " + sh_quote(rc_path)
+    let rc = shell(sh_cmd)
+    if rc == 0 {
+        print("Receipt: " + rc_path)
+    }
+}
+
 fn print_help() {
     print("Titanium Toolchain")
     print("Usage:")
@@ -164,7 +176,9 @@ fn print_help() {
     print("  titanium ir <file.ti> [--no-opt]                         Dump 3-address Titanium IR")
     print("  titanium build <file.ti> -o <out>                        Build native binary")
     print("  titanium build --target x86_64|arm64 <file.ti> -o <out>  Direct ELF64 cross-compile")
-    print("  titanium ir-build --target x86_64|arm64|riscv64 <file.ti> -o <out> Unified .tib IR -> ELF64")
+    print("  titanium ir-build --target <t> [--auto-drop] [--sandbox] [--receipt] <file.ti> -o <out>")
+    print("  titanium cross-all <file.ti> [out_dir] [--receipt]       Build all 6 OS/CPU targets at once")
+    print("  titanium verify-receipt <bin> <bin.receipt>              Verify binary size & SHA-256 receipt")
     print("  titanium check <file.ti>                                 Run static checks")
     print("  titanium fmt <file.ti> [--stdout]                        Format source file")
     print("  titanium lsp [--check <file.ti>]                         Start JSON-RPC LSP server")
@@ -295,6 +309,8 @@ if args_len() < 2 {
         let mut src = ""
         let mut out_p = ""
         let mut auto_drop = false
+        let mut sandbox = false
+        let mut receipt = false
         let mut ai = 2
         while ai < args_len() {
             let a = args_get(ai)
@@ -306,6 +322,10 @@ if args_len() < 2 {
                 out_p = args_get(ai)
             } else if a == "--auto-drop" {
                 auto_drop = true
+            } else if a == "--sandbox" {
+                sandbox = true
+            } else if a == "--receipt" {
+                receipt = true
             } else if len(src) == 0 {
                 src = a
             }
@@ -324,35 +344,107 @@ if args_len() < 2 {
                     bundled_src = drop_src
                 }
             }
-            if !enforce_caps_if_manifest(cap_bin, bundled_src) {
+            if sandbox {
+                let s_rc = shell(sh_quote(cap_bin) + " " + sh_quote(bundled_src) + " --strict")
+                if s_rc != 0 {
+                    print("Build blocked by --sandbox (zero-capability mode)")
+                    exit(1)
+                }
+            } else if !enforce_caps_if_manifest(cap_bin, bundled_src) {
                 exit(1)
             }
             if fs_exists(tmp_tib) { fs_remove(tmp_tib) }
             let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
+            let mut build_ok = false
             if c_rc != 0 or !fs_exists(tmp_tib) {
                 print("titanium ir-build failed during IR emit (exit " + int_to_str(c_rc) + ")")
             } else if arch == "x86_64" or arch == "amd64" {
                 let rc = shell(sh_quote(ir_x64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
-                if rc != 0 { print("titanium ir-build --target x86_64 failed (exit " + int_to_str(rc) + ")") }
+                if rc != 0 { print("titanium ir-build --target x86_64 failed (exit " + int_to_str(rc) + ")") } else { build_ok = true }
             } else if arch == "arm64" or arch == "aarch64" {
                 let rc = shell(sh_quote(ir_arm64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
-                if rc != 0 { print("titanium ir-build --target arm64 failed (exit " + int_to_str(rc) + ")") }
+                if rc != 0 { print("titanium ir-build --target arm64 failed (exit " + int_to_str(rc) + ")") } else { build_ok = true }
             } else if arch == "riscv64" or arch == "rv64" {
                 let rc = shell(sh_quote(ir_rv64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
-                if rc != 0 { print("titanium ir-build --target riscv64 failed (exit " + int_to_str(rc) + ")") }
+                if rc != 0 { print("titanium ir-build --target riscv64 failed (exit " + int_to_str(rc) + ")") } else { build_ok = true }
             } else if arch == "wasm" or arch == "wasm32" {
                 let rc = shell(sh_quote(ir_wasm) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
-                if rc != 0 { print("titanium ir-build --target wasm failed (exit " + int_to_str(rc) + ")") }
+                if rc != 0 { print("titanium ir-build --target wasm failed (exit " + int_to_str(rc) + ")") } else { build_ok = true }
             } else if arch == "macho" or arch == "macos" {
                 let rc = shell(sh_quote(ir_macho) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
-                if rc != 0 { print("titanium ir-build --target macho failed (exit " + int_to_str(rc) + ")") }
+                if rc != 0 { print("titanium ir-build --target macho failed (exit " + int_to_str(rc) + ")") } else { build_ok = true }
             } else if arch == "pe" or arch == "windows" or arch == "win64" {
                 let rc = shell(sh_quote(ir_pe) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
-                if rc != 0 { print("titanium ir-build --target pe failed (exit " + int_to_str(rc) + ")") }
+                if rc != 0 { print("titanium ir-build --target pe failed (exit " + int_to_str(rc) + ")") } else { build_ok = true }
             } else {
                 print("Unknown target '" + arch + "' (supported: x86_64, arm64, riscv64, wasm, macho, pe)")
             }
+            if !build_ok {
+                exit(1)
+            }
+            if receipt and fs_exists(out_p) {
+                write_build_receipt(src, arch, out_p)
+            }
         }
+    } else if cmd == "cross-all" and args_len() >= 3 {
+        let src = args_get(2)
+        let mut out_dir = "dist"
+        let mut emit_manifest = false
+        let mut ci = 3
+        while ci < args_len() {
+            let ca = args_get(ci)
+            if ca == "--receipt" { emit_manifest = true }
+            else { out_dir = ca }
+            ci += 1
+        }
+        let tdir = env_get("TMPDIR", "/tmp")
+        let tmp_tib = tdir + "/ti_cross_all.tib"
+        let bundled_src = resolve_imports_if_needed(src, tdir)
+        let _ = shell("mkdir -p " + sh_quote(out_dir))
+        if fs_exists(tmp_tib) { fs_remove(tmp_tib) }
+        let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
+        if c_rc != 0 or !fs_exists(tmp_tib) {
+            print("titanium cross-all failed during IR emit (exit " + int_to_str(c_rc) + ")")
+            exit(1)
+        }
+        let r1 = shell(sh_quote(ir_x64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_x86_64"))
+        let r2 = shell(sh_quote(ir_arm64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_arm64"))
+        let r3 = shell(sh_quote(ir_rv64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_riscv64"))
+        let r4 = shell(sh_quote(ir_wasm) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app.wasm"))
+        let r5 = shell(sh_quote(ir_macho) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_macho"))
+        let r6 = shell(sh_quote(ir_pe) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app.exe"))
+        let _ = shell("ls -lh " + sh_quote(out_dir) + "/app_x86_64 " + sh_quote(out_dir) + "/app_arm64 " + sh_quote(out_dir) + "/app_riscv64 " + sh_quote(out_dir) + "/app.wasm " + sh_quote(out_dir) + "/app_macho " + sh_quote(out_dir) + "/app.exe 2>/dev/null || true")
+        if r1 != 0 or r2 != 0 or r3 != 0 or r4 != 0 or r5 != 0 or r6 != 0 {
+            print("titanium cross-all: one or more targets failed")
+            exit(1)
+        }
+        if emit_manifest {
+            let mpath = out_dir + "/manifest.receipt"
+            let mcmd = "for f in " + sh_quote(out_dir + "/app_x86_64") + " " + sh_quote(out_dir + "/app_arm64") + " " + sh_quote(out_dir + "/app_riscv64") + " " + sh_quote(out_dir + "/app.wasm") + " " + sh_quote(out_dir + "/app_macho") + " " + sh_quote(out_dir + "/app.exe") + "; do " +
+                "sz=$(wc -c < \"$f\" | tr -d ' '); " +
+                "if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum \"$f\" | cut -d' ' -f1); else h=unavailable; fi; " +
+                "printf '%s %s %s\\n' \"$f\" \"$sz\" \"$h\"; done > " + sh_quote(mpath)
+            if shell(mcmd) == 0 {
+                print("Manifest receipt: " + mpath)
+            }
+        }
+        print("cross-all complete: 6 targets emitted in " + out_dir)
+    } else if cmd == "verify-receipt" and args_len() >= 4 {
+        let bin_p = args_get(2)
+        let rec_p = args_get(3)
+        if !fs_exists(bin_p) or !fs_exists(rec_p) {
+            print("error: binary or receipt file not found")
+            exit(1)
+        }
+        let vcmd = "want_sz=$(grep '^bytes=' " + sh_quote(rec_p) + " | cut -d= -f2); " +
+            "want_h=$(grep '^sha256=' " + sh_quote(rec_p) + " | cut -d= -f2); " +
+            "got_sz=$(wc -c < " + sh_quote(bin_p) + " | tr -d ' '); " +
+            "if command -v sha256sum >/dev/null 2>&1; then got_h=$(sha256sum " + sh_quote(bin_p) + " | cut -d' ' -f1); else got_h=unavailable; fi; " +
+            "if [ \"$got_sz\" != \"$want_sz\" ]; then echo \"MISMATCH bytes: want=$want_sz got=$got_sz\"; exit 1; fi; " +
+            "if [ -n \"$want_h\" ] && [ \"$want_h\" != \"unavailable\" ] && [ \"$got_h\" != \"$want_h\" ]; then echo \"MISMATCH sha256: want=$want_h got=$got_h\"; exit 1; fi; " +
+            "echo \"OK: receipt verified ($got_sz bytes)\""
+        let vrc = shell(vcmd)
+        if vrc != 0 { exit(1) }
     } else if cmd == "check" and args_len() >= 3 {
         let rc = shell(sh_quote(compiler) + " check " + sh_quote(args_get(2)))
         if rc != 0 { print("titanium check failed (exit " + int_to_str(rc) + ")") }

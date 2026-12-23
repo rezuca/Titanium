@@ -5,7 +5,7 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 ## 1. Design Guarantees
 - **Zero external toolchain required**: Bootstraps from a single C11 seed (`titanium.c`) with zero Python or LLVM dependencies.
 - **Stable core**: Existing valid `.ti` programs and 5-field `.tib` bytecode files remain backwards-compatible as new backends and optimizations are added.
-- **Single-command toolchain**: `ti-cli` drives `run`, `emit-tib`, `info`, `ir`, `build`, `ir-build [--target x86_64|arm64|riscv64|wasm|macho|pe] [--auto-drop]`, `check`, `fmt`, `lsp`, `doc`, `nll`, `pkg`, `cap`, and `test`.
+- **Single-command toolchain**: `ti-cli` drives `run`, `emit-tib`, `info`, `ir`, `build`, `ir-build [--target x86_64|arm64|riscv64|wasm|macho|pe] [--auto-drop] [--sandbox] [--receipt]`, `cross-all <file.ti> [out_dir] [--receipt]`, `verify-receipt <bin> <receipt>`, `check`, `fmt`, `lsp`, `doc`, `nll`, `pkg`, `cap`, and `test`.
 - **Default capability safety**: Ambient effects (`fs`, `net`, `shell`, `env`, `mem`, `io`) are statically auditable and enforceable globally or per-module via `[capabilities.<module>]` in `titanium.toml`.
 
 ## 2. Lexical Grammar & Tokens
@@ -44,7 +44,7 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 
 ## 6. Intermediate Representation (`.tib`) & Backends
 - **Pipeline**: Lex -> SoA Typed AST -> Type Inference / Ownership / Borrow / Generic Unification / Exhaustiveness Check -> Constant Folding -> 3AC IR -> Optimizer -> Target Backend.
-- **Optimizer passes (`ti_ir.ti`)**: Constant folding, algebraic identities, unreachable/dead-code elimination (`opt_dce`), local basic-block CSE with `LOAD` forwarding (`opt_cse`), direct self-tail-call optimization (`opt_tco`), pure leaf inlining (`opt_inline_leaf`), loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), peephole jump elimination & jump-to-jump threading (`opt_peephole_jumps`), and self-comparison identity folding.
+- **Optimizer passes (`ti_ir.ti`)**: Constant folding, algebraic identities, unreachable/dead-code elimination (`opt_dce`), local basic-block CSE with `LOAD` forwarding (`opt_cse`), direct self-tail-call optimization (`opt_tco`), pure leaf inlining (`opt_inline_leaf`), loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), peephole jump elimination & jump-to-jump threading (`opt_peephole_jumps`), dead-function elimination (`opt_dce_funcs`), and self-comparison identity folding.
 - **Source-line sidecar (`.tiline`)**: Emitted alongside `.tib` (`SRC|<path>` + non-comment statement `L|<line>` rows) so DWARF v4 `.debug_line` maps directly to real `.ti` lines without altering the 5-field `.tib` format.
 - **Targets**:
   1. **IR VM (`.tib`)**: Portable register-windowed bytecode (64 registers/frame, recursive & tail-call optimized).

@@ -53,8 +53,10 @@ jobs:
           let z = 10 / 0
           print(acc + 6 + z)
           EOF
-          ./bin/ti-cli ir-build --target macho /tmp/ci_cross/ci_cross.ti -o /tmp/ci_cross/ci_cross.macho
-          ./bin/ti-cli ir-build --target pe    /tmp/ci_cross/ci_cross.ti -o /tmp/ci_cross/ci_cross.exe
+          ./bin/ti-cli cross-all /tmp/ci_cross/ci_cross.ti /tmp/ci_cross --receipt
+          cp /tmp/ci_cross/app_macho /tmp/ci_cross/ci_cross.macho
+          cp /tmp/ci_cross/app.exe /tmp/ci_cross/ci_cross.exe
+          cat /tmp/ci_cross/manifest.receipt
           test -s /tmp/ci_cross/ci_cross.macho && test -s /tmp/ci_cross/ci_cross.exe
           python3 - << 'PYEOF'
           import struct

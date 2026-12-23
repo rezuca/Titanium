@@ -2530,7 +2530,7 @@ fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
     while li <= n {
         if vec_get(ir_op, li) == 19 {
             let lid = vec_get(ir_a, li)
-            if lid >= 0 and lid < 1024 { vec_set(lbl_pos, lid, li) }
+            if lid >= 0 and lid < 4096 { vec_set(lbl_pos, lid, li) }
         }
         li += 1
     }
@@ -2541,7 +2541,7 @@ fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
         if vec_get(ir_op, ji) == 20 {
             let tid = vec_get(ir_a, ji)
             let mut lpos = 0
-            if tid >= 0 and tid < 1024 { lpos = vec_get(lbl_pos, tid) }
+            if tid >= 0 and tid < 4096 { lpos = vec_get(lbl_pos, tid) }
             if lpos > 0 and lpos < ji {
                 // Count defs per reg inside (lpos, ji)
                 let mut defs = vec_new()
@@ -2644,6 +2644,129 @@ fn opt_licm(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
 }
 
 
+
+fn opt_dce_funcs(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
+    let n = vec_get(ir_op, 0)
+    if n <= 0 { return 0 }
+    // Collect FUNC..ENDFUNC spans (up to 512 functions)
+    let f_name = svec_new()
+    let f_start = vec_new()
+    let f_end = vec_new()
+    let f_live = vec_new()
+    let mut fc = 0
+    let mut i = 1
+    while i <= n {
+        if vec_get(ir_op, i) == 22 {
+            let s = i
+            let nm = svec_get(ir_s, i)
+            let mut j = i + 1
+            while j <= n and vec_get(ir_op, j) != 23 { j += 1 }
+            svec_push(f_name, nm)
+            vec_push(f_start, s)
+            vec_push(f_end, j)
+            vec_push(f_live, 0)
+            fc += 1
+            i = j + 1
+        } else {
+            i += 1
+        }
+    }
+    if fc == 0 { return 0 }
+
+    // Seed reachability from top-level CALL (op == 26) instructions outside FUNC..ENDFUNC
+    let mut in_fn = 0
+    let mut k = 1
+    while k <= n {
+        let op = vec_get(ir_op, k)
+        if op == 22 { in_fn = 1 }
+        else if op == 23 { in_fn = 0 }
+        else if in_fn == 0 and op == 26 {
+            let callee = svec_get(ir_s, k)
+            let mut fi = 0
+            while fi < fc {
+                if svec_get(f_name, fi) == callee { vec_set(f_live, fi, 1) }
+                fi += 1
+            }
+        }
+        k += 1
+    }
+
+    // Fixed-point reachability across live functions
+    let mut changed = 1
+    while changed == 1 {
+        changed = 0
+        let mut fi = 0
+        while fi < fc {
+            if vec_get(f_live, fi) == 1 {
+                let mut p = vec_get(f_start, fi) + 1
+                let pend = vec_get(f_end, fi)
+                while p < pend {
+                    if vec_get(ir_op, p) == 26 {
+                        let callee = svec_get(ir_s, p)
+                        let mut fj = 0
+                        while fj < fc {
+                            if svec_get(f_name, fj) == callee and vec_get(f_live, fj) == 0 {
+                                vec_set(f_live, fj, 1)
+                                changed = 1
+                            }
+                            fj += 1
+                        }
+                    }
+                    p += 1
+                }
+            }
+            fi += 1
+        }
+    }
+
+    // Compact out dead FUNC..ENDFUNC blocks
+    let mut wr = 0
+    let mut rd = 1
+    let mut rm = 0
+    let mut skip_end = -1
+    while rd <= n {
+        if rd <= skip_end {
+            rm += 1
+        } else if vec_get(ir_op, rd) == 22 {
+            let mut dead = 0
+            let mut end_pos = rd
+            let mut fi = 0
+            while fi < fc {
+                if vec_get(f_start, fi) == rd {
+                    if vec_get(f_live, fi) == 0 { dead = 1 }
+                    end_pos = vec_get(f_end, fi)
+                }
+                fi += 1
+            }
+            if dead == 1 {
+                skip_end = end_pos
+                rm += 1
+            } else {
+                wr += 1
+                if wr != rd {
+                    vec_set(ir_op, wr, vec_get(ir_op, rd))
+                    vec_set(ir_dst, wr, vec_get(ir_dst, rd))
+                    vec_set(ir_a, wr, vec_get(ir_a, rd))
+                    vec_set(ir_b, wr, vec_get(ir_b, rd))
+                    svec_set(ir_s, wr, svec_get(ir_s, rd))
+                }
+            }
+        } else {
+            wr += 1
+            if wr != rd {
+                vec_set(ir_op, wr, vec_get(ir_op, rd))
+                vec_set(ir_dst, wr, vec_get(ir_dst, rd))
+                vec_set(ir_a, wr, vec_get(ir_a, rd))
+                vec_set(ir_b, wr, vec_get(ir_b, rd))
+                svec_set(ir_s, wr, svec_get(ir_s, rd))
+            }
+        }
+        rd += 1
+    }
+    vec_set(ir_op, 0, wr)
+    return rm
+}
+
 fn opt_peephole_jumps(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -> int {
     let n = vec_get(ir_op, 0)
     if n <= 1 { return 0 }
@@ -2721,10 +2844,10 @@ fn opt_prune_labels(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -
         let op = vec_get(ir_op, i)
         if op == 20 {
             let lbl = vec_get(ir_a, i)
-            if lbl >= 0 and lbl < 1024 { vec_set(used, lbl, 1) }
+            if lbl >= 0 and lbl < 4096 { vec_set(used, lbl, 1) }
         } else if op == 21 {
             let lbl = vec_get(ir_b, i)
-            if lbl >= 0 and lbl < 1024 { vec_set(used, lbl, 1) }
+            if lbl >= 0 and lbl < 4096 { vec_set(used, lbl, 1) }
         }
         i += 1
     }
@@ -2734,7 +2857,7 @@ fn opt_prune_labels(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec) -
     while rd <= n {
         let op = vec_get(ir_op, rd)
         let a = vec_get(ir_a, rd)
-        if op == 19 and a >= 0 and a < 1024 and vec_get(used, a) == 0 {
+        if op == 19 and a >= 0 and a < 4096 and vec_get(used, a) == 0 {
             removed += 1
         } else {
             wr += 1
@@ -3454,11 +3577,12 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
     let cse_rm = opt_cse(ir_op, ir_dst, ir_a, ir_b, ir_s)
     let tco_rm = opt_tco(ir_op, ir_dst, ir_a, ir_b, ir_s)
     let inl = opt_inline_leaf(ir_op, ir_dst, ir_a, ir_b, ir_s)
+    let dfn_rm = opt_dce_funcs(ir_op, ir_dst, ir_a, ir_b, ir_s)
     let hoi = opt_licm(ir_op, ir_dst, ir_a, ir_b, ir_s)
     let peep_rm = opt_peephole_jumps(ir_op, ir_dst, ir_a, ir_b, ir_s)
     let lbl_rm = opt_prune_labels(ir_op, ir_dst, ir_a, ir_b, ir_s)
     vec_set(opt_stats, 0, folds)
-    vec_set(opt_stats, 1, dead_removed + dce_rm + peep_rm + lbl_rm)
+    vec_set(opt_stats, 1, dead_removed + dce_rm + dfn_rm + peep_rm + lbl_rm)
     vec_set(opt_stats, 2, inl)
     vec_set(opt_stats, 3, hoi)
     vec_set(opt_stats, 4, tco_rm)
