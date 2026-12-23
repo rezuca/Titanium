@@ -400,7 +400,7 @@ if args_len() < 2 {
         let tdir = env_get("TMPDIR", "/tmp")
         let tmp_tib = tdir + "/ti_cross_all.tib"
         let bundled_src = resolve_imports_if_needed(src, tdir)
-        let _ = shell("mkdir -p " + sh_quote(out_dir))
+        let mk_rc = shell("mkdir -p " + sh_quote(out_dir))
         if fs_exists(tmp_tib) { fs_remove(tmp_tib) }
         let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
         if c_rc != 0 or !fs_exists(tmp_tib) {
@@ -413,7 +413,7 @@ if args_len() < 2 {
         let r4 = shell(sh_quote(ir_wasm) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app.wasm"))
         let r5 = shell(sh_quote(ir_macho) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_macho"))
         let r6 = shell(sh_quote(ir_pe) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app.exe"))
-        let _ = shell("ls -lh " + sh_quote(out_dir) + "/app_x86_64 " + sh_quote(out_dir) + "/app_arm64 " + sh_quote(out_dir) + "/app_riscv64 " + sh_quote(out_dir) + "/app.wasm " + sh_quote(out_dir) + "/app_macho " + sh_quote(out_dir) + "/app.exe 2>/dev/null || true")
+        let ls_rc = shell("ls -lh " + sh_quote(out_dir) + "/app_x86_64 " + sh_quote(out_dir) + "/app_arm64 " + sh_quote(out_dir) + "/app_riscv64 " + sh_quote(out_dir) + "/app.wasm " + sh_quote(out_dir) + "/app_macho " + sh_quote(out_dir) + "/app.exe 2>/dev/null || true")
         if r1 != 0 or r2 != 0 or r3 != 0 or r4 != 0 or r5 != 0 or r6 != 0 {
             print("titanium cross-all: one or more targets failed")
             exit(1)
