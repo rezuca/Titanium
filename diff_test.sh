@@ -295,6 +295,7 @@ print(os_clamp(99, 0, 50))
 TISRC
 ./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_ext.ti" -o "$T/ti_std_os_ext_elf"
 "$T/ti_std_os_ext_elf" | tr '\n' ' ' | grep -q "1 1 11 55 2 1 33 1 30 1 9 3 8 50"
+rm -rf "$T/ti_pkg_smoke"
 mkdir -p "$T/ti_pkg_smoke"
 (cd "$T/ti_pkg_smoke" && "$OLDPWD/bin/ti-pkg" init demo > /dev/null && "$OLDPWD/bin/ti-pkg" lock > /dev/null && "$OLDPWD/bin/ti-pkg" verify > /dev/null)
 echo "  PASS (extended std_os.ti helpers & ti-pkg lock/verify)"
@@ -322,7 +323,15 @@ print(os_vec_get(v, 0))
 print(os_vec_get(v, 2))
 TISRC
 ./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_more.ti" -o "$T/ti_std_os_more_elf"
-"$T/ti_std_os_more_elf" | tr '\n' ' ' | grep -q "1 0 3 1"
+set +e
+more_out="$("$T/ti_std_os_more_elf")"
+more_rc=$?
+set -e
+if [ "$more_rc" -ne 0 ]; then
+    echo "FAIL: ti_std_os_more_elf exited $more_rc (stdout: '$more_out')"
+    exit 1
+fi
+printf '%s\n' "$more_out" | tr '\n' ' ' | grep -q "1 0 3 1"
 echo "  PASS (ti-doc const, negative lockfile verify, os_str_chr/os_vec_reverse)"
 
 # Extended std_os math/bit/char/str/mem/vec, ti-doc impl, ti-lsp const, ti-pkg tree

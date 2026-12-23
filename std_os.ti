@@ -582,11 +582,9 @@ fn os_clamp(x: int, lo: int, hi: int) -> int {
 // --- String Search & In-Place Vector Reverse ---
 fn os_str_chr(ptr: int, ch: int) -> int {
     let mut i = 0
-    let mut c = mem_read8(ptr)
-    while c != 0 {
-        if c == ch { return ptr + i }
+    while mem_read8(ptr + i) != 0 {
+        if mem_read8(ptr + i) == ch { return ptr + i }
         i += 1
-        c = mem_read8(ptr + i)
     }
     if ch == 0 { return ptr + i }
     return 0
