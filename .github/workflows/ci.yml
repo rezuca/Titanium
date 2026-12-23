@@ -37,6 +37,11 @@ jobs:
         run: |
           mkdir -p /tmp/ci_cross
           cat > /tmp/ci_cross/ci_cross.ti << 'EOF'
+          fn fact(n: int) -> int {
+              if n <= 1 { return 1 }
+              return n * fact(n - 1)
+          }
+          print(fact(5))
           let mut acc = 0
           let mut i = 1
           while i <= 6 {
@@ -116,4 +121,5 @@ jobs:
           Write-Host "PE32+ stdout: $out"
           Write-Host "PE32+ exit code: $rc"
           if ($rc -ne 42) { exit 1 }
-          if ("$out".Trim() -ne "42") { exit 1 }
+          $joined = ($out -join ",").Trim()
+          if ($joined -ne "120,42") { Write-Host "Expected 120,42 got $joined"; exit 1 }

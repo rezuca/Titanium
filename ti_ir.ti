@@ -3958,6 +3958,38 @@ if args_len() < 2 {
         imi += 1
     }
 
+    // Verify generic trait bounds `<T: Trait>` against declared traits
+    let mut bti = 0
+    while bti < tlen {
+        if vec_get(tk_k, bti) == 1 and svec_get(tk_t, bti) == "fn" and bti + 2 < tlen and svec_get(tk_t, bti + 2) == "<" {
+            let bfname = svec_get(tk_t, bti + 1)
+            let mut bp = bti + 3
+            let mut bd = 1
+            while bp < tlen and bd > 0 {
+                let btok = svec_get(tk_t, bp)
+                if btok == "<" { bd += 1 }
+                else if btok == ">" { bd -= 1 }
+                else if bd == 1 and btok == ":" and bp + 1 < tlen and vec_get(tk_k, bp + 1) == 1 {
+                    let btrait = svec_get(tk_t, bp + 1)
+                    let mut bfound = false
+                    let mut bkj = 0
+                    while bkj < tr_cnt {
+                        if svec_get(tr_names, bkj) == btrait { bfound = true }
+                        bkj += 1
+                    }
+                    if not bfound {
+                        print("error[TraitError] (line " + int_to_str(vec_get(tk_l, bp + 1)) + "): unknown trait bound '" + btrait + "' on generic function '" + bfname + "'")
+                        tr_errs += 1
+                    }
+                }
+                bp += 1
+            }
+            bti = bp
+        } else {
+            bti += 1
+        }
+    }
+
     // Collect payload enum constructors and rewrite Variant(expr) -> expr * 256 + tag
     let mut pv_names = svec_new()
     let mut pv_tags = vec_new()
