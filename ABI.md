@@ -47,6 +47,6 @@ This document defines the binary interfaces emitted directly by Titanium's zero-
 - `str` literals: null-terminated UTF-8 bytes stored in `.rodata` (ELF64) or linear `.data` (WASM).
 - Heap allocations (`mmap_alloc(bytes)`): raw 64-bit virtual address returned directly by the kernel (`MAP_PRIVATE | MAP_ANONYMOUS`, page-aligned).
 
-## 7. Minimal Cross-OS Emitters (`ti_ir_macho.ti`, `ti_ir_pe.ti`)
-- **Mach-O 64 (macOS ARM64)**: `MH_MAGIC_64` (`0xFEEDFACF`), `CPU_TYPE_ARM64`, `__PAGEZERO`, `__TEXT`/`__text`, `LC_MAIN` (`entryoff = 0x1000`), BSD `SYS_exit` (`0x2000001`, `svc #0x80`).
-- **PE32+ (Windows x86-64)**: `MZ` + `PE\0\0`, `IMAGE_FILE_MACHINE_AMD64` (`0x8664`), Optional Header `0x020B`, `.text` section (`mov eax, imm32; ret`).
+## 7. Cross-OS Emitters (`ti_ir_macho.ti`, `ti_ir_pe.ti`)
+- **Mach-O 64 (macOS ARM64)**: `MH_MAGIC_64` (`0xFEEDFACF`), `CPU_TYPE_ARM64`, `__PAGEZERO`, `__TEXT`/`__text` (32 KB segment), `LC_MAIN` (`entryoff = 0x1000`), BSD `SYS_write` (`0x2000004`) strings + signed `print_int`, `SYS_exit` (`0x2000001`, `svc #0x80`), `FUNC`/`CALL`/`RET`, 2-pass branches, `MOD` zero guard, and opcodes `28..30` (`AND`/`ORR`/`NOT`).
+- **PE32+ (Windows x86-64)**: `MZ` + `PE\0\0`, `IMAGE_FILE_MACHINE_AMD64` (`0x8664`), Optional Header `0x020B`, `.text` + `.idata` (1024 bytes importing `kernel32.dll`: `ExitProcess`, `GetStdHandle`, `WriteFile`), Microsoft x64 ABI (`rcx`, `rdx`, `r8`, `r9`, 16-byte stack alignment), signed `print_int`, `FUNC`/`CALL`/`RET`, 2-pass signed `rel32` branches, and opcodes `28..30` (`AND`/`ORR`/`NOT`). Verified on Windows x86-64 CI executing recursive `fact(5)` with stdout `120 42` and exit code `42`.

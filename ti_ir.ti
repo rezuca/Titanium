@@ -3228,6 +3228,15 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
                     vec_set(reg_ck, d, 0)
                 }
             }
+        } else if op >= 13 and op <= 18 and a == b {
+            let mut cres = 0
+            if op == 13 or op == 16 or op == 18 { cres = 1 }
+            vec_set(ir_op, i, 1)
+            vec_set(ir_a, i, cres)
+            vec_set(ir_b, i, 0)
+            vec_set(reg_ck, d, 1)
+            vec_set(reg_cv, d, cres)
+            folds += 1
         } else if op >= 13 and op <= 18 {
             if vec_get(reg_ck, a) == 1 and vec_get(reg_ck, b) == 1 {
                 let av = vec_get(reg_cv, a)
@@ -3900,6 +3909,7 @@ if args_len() < 2 {
     let mut tr_names = svec_new()
     let mut tr_methods = svec_new()
     let mut tr_cnt = 0
+    let mut tr_errs = 0
     let mut tri = 0
     while tri < vec_len(roots) {
         let rn = vec_get(roots, tri)
@@ -3908,13 +3918,24 @@ if args_len() < 2 {
             let rest = substr(rt, 11, len(rt) - 11)
             let mut sep = 0
             while sep < len(rest) and char_at(rest, sep) != 58 { sep += 1 }
-            svec_push(tr_names, substr(rest, 0, sep))
-            svec_push(tr_methods, substr(rest, sep + 1, len(rest) - sep - 1))
-            tr_cnt += 1
+            let tnm_new = substr(rest, 0, sep)
+            let mut dup_t = false
+            let mut dtj = 0
+            while dtj < tr_cnt {
+                if svec_get(tr_names, dtj) == tnm_new { dup_t = true }
+                dtj += 1
+            }
+            if dup_t {
+                print("error[TraitError] (line " + int_to_str(vec_get(nline, rn)) + "): duplicate trait '" + tnm_new + "'")
+                tr_errs += 1
+            } else {
+                svec_push(tr_names, tnm_new)
+                svec_push(tr_methods, substr(rest, sep + 1, len(rest) - sep - 1))
+                tr_cnt += 1
+            }
         }
         tri += 1
     }
-    let mut tr_errs = 0
     let mut imi = 0
     while imi < vec_len(roots) {
         let rn = vec_get(roots, imi)

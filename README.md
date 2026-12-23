@@ -5,31 +5,33 @@
 ![Dependencies](https://img.shields.io/badge/python%20%2F%20llvm-zero-8957e5)
 ![License](https://img.shields.io/badge/license-Rezuca%20Titanium-informational)
 
-A standalone, self-hosted systems programming language, optimizing 3AC IR bytecode VM (`.tib`), and zero-linker cross-compiler targeting **x86-64 ELF64, ARM64 ELF64, RISC-V 64 ELF64, and WebAssembly (`.wasm`)** — zero Python, zero LLVM, and zero `libc` in freestanding outputs.
+A standalone, self-hosted systems programming language, optimizing 3AC IR bytecode VM (`.tib`), and zero-linker cross-compiler targeting **x86-64 ELF64, ARM64 ELF64, RISC-V 64 ELF64, WebAssembly (`.wasm`), Mach-O 64 (macOS ARM64), and PE32+ (Windows x86-64)** — zero Python, zero LLVM, and zero `libc` in freestanding outputs.
 
 ## Highlights
 - **Self-hosted compiler (`titanium.ti`)**: Stage-1 -> Stage-2 fixed-point bootstrap from a single C11 seed (`titanium.c`, `ti_rt.h`).
-- **Titanium Engine & Optimizer (`ti_ir.ti`)**: SoA typed AST, type inference, generic type-parameter unification, ownership (`move`/`drop`), borrow checking (`&x`/`&mut x`), `comptime` constant folding, `enum`/`match` with `warning[NonExhaustiveMatch]`, short-circuit `and`/`or` branch lowering, and portable `.tib` bytecode VM. Optimizer passes include:
+- **Titanium Engine & Optimizer (`ti_ir.ti`)**: SoA typed AST, type inference, monomorphized generics (`first__int`), `trait` / `impl Trait for Type` / `<T: Trait>` bound checking, duplicate trait detection, immutable `let` enforcement (`error[MutabilityError]`), ownership (`move`/`drop`), borrow checking (`&x`/`&mut x`), `comptime` constant folding, `enum`/`match` with `warning[NonExhaustiveMatch]`, short-circuit `and`/`or` branch lowering, and portable `.tib` bytecode VM. Optimizer passes include:
   - Constant folding & algebraic identities
   - Dead-code & unreachable-block elimination (`opt_dce`)
   - Local basic-block CSE with `LOAD` forwarding (`opt_cse`)
   - Direct self-tail-call optimization (`opt_tco`) using non-aliasing param snapshots
   - Pure leaf-function inlining (`opt_inline_leaf`)
-  - Loop-invariant constant hoisting (`opt_licm`)
-- **Unified `.tib` IR Backends (`ti_ir_x64.ti`, `ti_ir_arm64.ti`, `ti_ir_riscv64.ti`, `ti_ir_wasm.ti`)**:
+  - Loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), and self-comparison identity folding
+- **Unified `.tib` IR Backends (`ti_ir_x64.ti`, `ti_ir_arm64.ti`, `ti_ir_riscv64.ti`, `ti_ir_wasm.ti`, `ti_ir_macho.ti`, `ti_ir_pe.ti`)**:
   - **W^X split ELF64 `PT_LOAD` segments** (`R E` code, `R` non-exec `.rodata`, `PT_GNU_STACK` `RW`).
   - **5-register Poletto–Sarkar linear-scan register allocation** with loop-aware live interval extension (`rbx`/`r12`–`r15`, `x19`–`x23`, `s1`–`s5`).
   - **DWARF v4 `.debug_line` + `.symtab`/`.strtab` (`-g` / `--debug`)** reading `.tiline` sidecars for real non-comment `.ti` statement line numbers across x86-64, ARM64, and RISC-V 64, while keeping the 5-field `.tib` format backwards-compatible.
   - **Standalone WebAssembly MVP (`.wasm`)** with inline bare-metal `len`, `char_at`, and `streq`.
+  - **Zero-linker Mach-O 64 (macOS ARM64)**: 2-pass native ARM64 emitter with BSD `SYS_write` (`0x2000004`) string & signed `print_int` output, `FUNC`/`CALL`/`RET`, `MOD` zero guard, and bitwise/logical `AND`/`ORR`/`NOT`.
+  - **Zero-linker PE32+ (Windows x86-64)**: 2-pass native x86-64 `.text` + `.idata` emitter importing `kernel32.dll` (`ExitProcess`, `GetStdHandle`, `WriteFile`) with live stdout strings, signed `print_int`, `FUNC`/`CALL`/`RET`, and `AND`/`ORR`/`NOT` (verified on Windows CI running recursive `fact(5)` -> `120 42`, exit code `42`).
 - **Direct ELF64 emitters (`ti_elf.ti`, `ti_arm64_elf.ti`)**: Zero-`gcc`, zero-`ld`, zero-`libc` emitters for x86-64 and ARM64 (`EM_AARCH64=183`).
 - **Bit-for-bit reproducible builds**: Identical source files produce identical SHA-256 outputs across x86-64, ARM64, RISC-V 64, and `.wasm`.
-- **Freestanding OS library (`std_os.ti`)**: Zero-libc `os_vec`, `os_map`, `os_ring`, `os_slab`, `os_bitset`, `os_bsearch`, `os_arena` (8-byte aligned bump arena), `os_vec_sort`, and `os_mem_eq`, plus raw `mmap_alloc`, `munmap`, `mem_read64`/`mem_write64`, and `mem_read8`/`mem_write8`.
+- **Freestanding OS library (`std_os.ti`)**: Zero-libc `os_vec`, `os_map`, `os_ring`, `os_slab`, `os_bitset`, `os_bsearch`, `os_arena` (8-byte aligned bump arena), `os_vec_sort`, `os_mem_eq`, tagged 2-word `os_opt_*` / `os_res_*`, and NUL-terminated `os_str_len` / `os_str_eq`, plus raw `mmap_alloc`, `munmap`, `mem_read64`/`mem_write64`, and `mem_read8`/`mem_write8`.
 - **Developer & security tooling**:
   - **`ti-cap` (`ti_cap.ti`)**: Per-module capability budgets (`fs`, `net`, `shell`, `env`, `mem`, `io`) enforced via `--allow` or `[capabilities.<module>]` in `titanium.toml`.
   - **`ti-nll` (`ti_nll.ti`)**: Non-lexical lifetime analyzer and `--emit <out.ti>` auto-drop lowerer (wired into `ti-cli ir-build --auto-drop`).
-  - **`ti-doc` (`ti_doc.ti`)**: Pure-Titanium Markdown API reference generator (`ti-cli doc`).
-  - **`ti-lsp` (`ti_lsp.ti`)**: JSON-RPC Language Server with diagnostics (errors, warnings, and `ti-cap` checks), `hover`, `definition`, `completion`, and `formatting`.
-  - **`ti-pkg`, `ti-repl`, `titanium.tmLanguage.json`**: Package helper, interactive REPL, and editor syntax grammar.
+  - **`ti-doc` (`ti_doc.ti`)**: Pure-Titanium Markdown API reference generator (`ti-cli doc`) with `trait` sections and summary count.
+  - **`ti-lsp` (`ti_lsp.ti`)**: JSON-RPC Language Server with diagnostics (errors, warnings, and `ti-cap` checks), `trait` symbols/completion, `hover`, `definition`, `completion`, and `formatting`.
+  - **`ti-pkg`, `ti-repl`, `titanium.tmLanguage.json`**: Package helper, `TMPDIR`-safe interactive REPL, and editor syntax grammar.
 
 ## Quick Start
 

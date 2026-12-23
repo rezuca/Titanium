@@ -89,8 +89,11 @@ fn emit_u32(buf: Vec, cnt: Vec, v: int) {
 }
 
 fn emit_u64(buf: Vec, cnt: Vec, v: int) {
-    emit_u32(buf, cnt, v % 4294967296)
-    emit_u32(buf, cnt, v / 4294967296)
+    let lo = ((v % 4294967296) + 4294967296) % 4294967296
+    let mut hi = v / 4294967296
+    if v < 0 and lo != 0 { hi -= 1 }
+    emit_u32(buf, cnt, lo)
+    emit_u32(buf, cnt, hi)
 }
 
 fn emit_str8(buf: Vec, cnt: Vec, s: str) {
@@ -307,7 +310,7 @@ let func_names = svec_new()
 let func_pos = new_buf(128)
 let mut func_cnt = 0
 
-let str_data = new_buf(320)
+let str_data = new_buf(832)
 let mut str_cnt = new_cnt()
 let reg_is_str = new_buf(256)
 let reg_str_off = new_buf(256)
@@ -396,7 +399,7 @@ while pass < 2 {
             if pass == 0 and d >= 0 and d < 256 {
                 let soff = vec_get(str_cnt, 0)
                 let sl = len(s)
-                if soff + sl + 2 <= 320 {
+                if soff + sl + 2 <= 832 {
                     let mut si = 0
                     while si < sl { emit_u8(str_data, str_cnt, char_at(s, si)) si += 1 }
                     emit_u8(str_data, str_cnt, 10)
@@ -540,6 +543,20 @@ while pass < 2 {
                 rel = vec_get(lbl_pos, b) - (vec_get(cc, 0) + 4)
             }
             emit_u32(code, cc, rel)
+        } else if op == 28 {
+            x64_load_rax_off(code, cc, vreg_off(a)); x64_load_rcx_off(code, cc, vreg_off(b))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 33); emit_u8(code, cc, 200)
+            x64_store_rax_off(code, cc, vreg_off(d)); last_vreg = d
+        } else if op == 29 {
+            x64_load_rax_off(code, cc, vreg_off(a)); x64_load_rcx_off(code, cc, vreg_off(b))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 9); emit_u8(code, cc, 200)
+            x64_store_rax_off(code, cc, vreg_off(d)); last_vreg = d
+        } else if op == 30 {
+            x64_load_rax_off(code, cc, vreg_off(a))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 133); emit_u8(code, cc, 192)
+            emit_u8(code, cc, 15); emit_u8(code, cc, 148); emit_u8(code, cc, 192)
+            emit_u8(code, cc, 72); emit_u8(code, cc, 15); emit_u8(code, cc, 182); emit_u8(code, cc, 192)
+            x64_store_rax_off(code, cc, vreg_off(d)); last_vreg = d
         }
         k += 1
     }
@@ -573,7 +590,7 @@ let hdr_raw_sz = 512
 let mut sec_raw_sz = ((code_sz + 511) / 512) * 512
 if sec_raw_sz < 512 { sec_raw_sz = 512 }
 let idata_raw_off = hdr_raw_sz + sec_raw_sz
-let idata_raw_sz = 512
+let idata_raw_sz = 1024
 let total_sz = idata_raw_off + idata_raw_sz
 let sec_va_sz = ((code_sz + 4095) / 4096) * 4096
 let mut text_va_span = sec_va_sz

@@ -5,7 +5,7 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 ## 1. Design Guarantees
 - **Zero external toolchain required**: Bootstraps from a single C11 seed (`titanium.c`) with zero Python or LLVM dependencies.
 - **Stable core**: Existing valid `.ti` programs and 5-field `.tib` bytecode files remain backwards-compatible as new backends and optimizations are added.
-- **Single-command toolchain**: `ti-cli` drives `run`, `emit-tib`, `info`, `ir`, `build`, `ir-build [--target x86_64|arm64|riscv64|wasm] [--auto-drop]`, `check`, `fmt`, `lsp`, `doc`, `nll`, `pkg`, `cap`, and `test`.
+- **Single-command toolchain**: `ti-cli` drives `run`, `emit-tib`, `info`, `ir`, `build`, `ir-build [--target x86_64|arm64|riscv64|wasm|macho|pe] [--auto-drop]`, `check`, `fmt`, `lsp`, `doc`, `nll`, `pkg`, `cap`, and `test`.
 - **Default capability safety**: Ambient effects (`fs`, `net`, `shell`, `env`, `mem`, `io`) are statically auditable and enforceable globally or per-module via `[capabilities.<module>]` in `titanium.toml`.
 
 ## 2. Lexical Grammar & Tokens
@@ -20,7 +20,8 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - **Core primitive types**: `int` (64-bit signed), `str`, `bool`.
 - **Collections & records**: `Vec`, `SVec`, `Map`, user-defined `struct` and `impl` blocks.
 - **Enums & `match`**: `enum Name { A, B(int), C = 10 }` lowers variants to integer tags; `match` checks arms with optional `_` wildcard and emits `warning[NonExhaustiveMatch]` if variants are omitted without a wildcard.
-- **Generics**: Functions declare type parameters with `fn name<T, U>(a: T, b: T) -> T`. Generic parameters unify at every call site; mismatches fail at compile time with `error[TypeError]`.
+- **Traits & bounds**: `trait Name { fn method() }` declares contracts implemented via `impl Name for Type { ... }`. Duplicate trait declarations, missing trait methods, and unknown `<T: Trait>` bounds fail with `error[TraitError]`.
+- **Generics**: Functions declare type parameters with `fn name<T, U>(a: T, b: T) -> T`. Generic parameters unify at every call site and monomorphize (`name__int`); mismatches fail at compile time with `error[TypeError]`.
 - **Bare-metal string intrinsics**: `len(s)`, `char_at(s, i)`, and `streq(a, b)` lower inline across VM, x86-64, ARM64, RISC-V 64, and WebAssembly.
 
 ## 4. Bindings, Mutability, Ownership & Borrowing
@@ -43,7 +44,7 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 
 ## 6. Intermediate Representation (`.tib`) & Backends
 - **Pipeline**: Lex -> SoA Typed AST -> Type Inference / Ownership / Borrow / Generic Unification / Exhaustiveness Check -> Constant Folding -> 3AC IR -> Optimizer -> Target Backend.
-- **Optimizer passes (`ti_ir.ti`)**: Constant folding, algebraic identities, unreachable/dead-code elimination (`opt_dce`), local basic-block CSE with `LOAD` forwarding (`opt_cse`), direct self-tail-call optimization (`opt_tco`), pure leaf inlining (`opt_inline_leaf`), and loop-invariant constant hoisting (`opt_licm`).
+- **Optimizer passes (`ti_ir.ti`)**: Constant folding, algebraic identities, unreachable/dead-code elimination (`opt_dce`), local basic-block CSE with `LOAD` forwarding (`opt_cse`), direct self-tail-call optimization (`opt_tco`), pure leaf inlining (`opt_inline_leaf`), loop-invariant constant hoisting (`opt_licm`), unused label pruning (`opt_prune_labels`), and self-comparison identity folding.
 - **Source-line sidecar (`.tiline`)**: Emitted alongside `.tib` (`SRC|<path>` + non-comment statement `L|<line>` rows) so DWARF v4 `.debug_line` maps directly to real `.ti` lines without altering the 5-field `.tib` format.
 - **Targets**:
   1. **IR VM (`.tib`)**: Portable register-windowed bytecode (64 registers/frame, recursive & tail-call optimized).
@@ -53,7 +54,7 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
   5. **Unified IR -> RISC-V 64 ELF64 (`ti-ir-riscv64`)**: Zero-linker RV64 (`EM_RISCV=243`), W^X split `PT_LOAD`, linear-scan regalloc, DWARF v4 `.debug_line`, `.symtab`/`.strtab`.
   6. **Unified IR -> WebAssembly (`ti-ir-wasm`)**: Standalone WASM MVP (`.wasm`) module emitter.
   7. **Direct ELF64 emitters (`ti-elf`, `ti-arm64-elf`)**: Direct minimal runtime emitters for x86-64 and ARM64.
-  8. **Minimal cross-OS emitters (`ti-ir-macho`, `ti-ir-pe`)**: Zero-linker Mach-O 64 (macOS ARM64 with stack-slot `LOAD`/`STORE` + arithmetic) and PE32+ (Windows x86-64 exit-code stub) emitters.
+  8. **Cross-OS emitters (`ti-ir-macho`, `ti-ir-pe`)**: Zero-linker 2-pass Mach-O 64 (macOS ARM64 with BSD `SYS_write` strings/signed ints, `FUNC`/`CALL`/`RET`, `MOD` zero guard, and `AND`/`ORR`/`NOT`) and PE32+ (Windows x86-64 `.text` + `.idata` importing `kernel32.dll` `ExitProcess`/`GetStdHandle`/`WriteFile`, signed `print_int`, `FUNC`/`CALL`/`RET`, and `AND`/`ORR`/`NOT`) emitters.
 
 ## 7. Stability Contract
 - Any compiler change must pass:

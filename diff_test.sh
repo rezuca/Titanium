@@ -198,6 +198,11 @@ printf 'fn bad_b<T: NoSuchTrait>(x: T) -> T { return x }\n' > "$T/ti_bad_bound.t
 if ./bin/ti-ir "$T/ti_bad_bound.ti" > /dev/null 2>&1; then echo "FAIL: unknown trait bound accepted"; exit 1; fi
 printf 'let x = 1\nx = 2\n' > "$T/ti_bad_mut.ti"
 if ./bin/ti-ir "$T/ti_bad_mut.ti" > /dev/null 2>&1; then echo "FAIL: immutable let reassign accepted"; exit 1; fi
+printf 'trait Dup { fn a() }\ntrait Dup { fn b() }\n' > "$T/ti_dup_trait.ti"
+if ./bin/ti-ir "$T/ti_dup_trait.ti" > /dev/null 2>&1; then echo "FAIL: duplicate trait accepted"; exit 1; fi
+printf '/// Renderable item\ntrait Draw { fn draw() }\n' > "$T/ti_trait_doc.ti"
+./bin/ti-lsp --complete "$T/ti_trait_doc.ti" Dr | grep -q "Draw"
+./bin/ti-doc "$T/ti_trait_doc.ti" | grep -q "trait"
 printf 'trait Draw { fn draw() }\nimpl Draw for Box {}\n' > "$T/ti_bad_trait.ti"
 if ./bin/ti-ir "$T/ti_bad_trait.ti" > /dev/null 2>&1; then echo "FAIL: missing trait method accepted"; exit 1; fi
 # Mach-O 64 & PE32+ codegen smoke checks (2-pass branches/mod/locals)
@@ -214,5 +219,41 @@ TISRC
 ./bin/ti-cli ir-build --target pe    "$T/ti_cross_smoke.ti" -o "$T/ti_cross_smoke.exe"   > /dev/null
 test -s "$T/ti_cross_smoke.macho" && test -s "$T/ti_cross_smoke.exe"
 echo "  PASS (TCO parity, .tiline, NLL --emit, LSP --complete, ti-doc, mono, strict checks, trait contracts)"
+
+# std_os.ti runtime test (Option, Result, and NUL-terminated string helpers)
+cat std_os.ti > "$T/ti_std_os_smoke.ti"
+cat >> "$T/ti_std_os_smoke.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let onone = os_opt_none(a)
+let osome = os_opt_some(a, 77)
+print(os_opt_is_some(onone))
+print(os_opt_is_some(osome))
+print(os_opt_unwrap_or(onone, 9))
+print(os_opt_unwrap_or(osome, 9))
+let rok = os_res_ok(a, 42)
+let rerr = os_res_err(a, 5)
+print(os_res_is_ok(rok))
+print(os_res_is_ok(rerr))
+print(os_res_unwrap(rok))
+print(os_res_unwrap(rerr))
+let s1 = os_arena_alloc(a, 8)
+let _ = mem_write8(s1, 104)
+let _ = mem_write8(s1 + 1, 105)
+let _ = mem_write8(s1 + 2, 0)
+let s2 = os_arena_alloc(a, 8)
+let _ = mem_write8(s2, 104)
+let _ = mem_write8(s2 + 1, 105)
+let _ = mem_write8(s2 + 2, 0)
+let s3 = os_arena_alloc(a, 8)
+let _ = mem_write8(s3, 104)
+let _ = mem_write8(s3 + 1, 111)
+let _ = mem_write8(s3 + 2, 0)
+print(os_str_len(s1))
+print(os_str_eq(s1, s2))
+print(os_str_eq(s1, s3))
+TISRC
+./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_smoke.ti" -o "$T/ti_std_os_elf" > /dev/null
+"$T/ti_std_os_elf" | tr '\n' ' ' | grep -q "0 1 9 77 1 0 42 5 2 1 0"
+echo "  PASS (std_os.ti Option/Result/string helpers)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

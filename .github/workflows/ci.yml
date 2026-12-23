@@ -97,9 +97,10 @@ jobs:
           codesign -s - --force /tmp/ci_cross/ci_cross.macho || true
           chmod +x /tmp/ci_cross/ci_cross.macho
           set +e
-          /tmp/ci_cross/ci_cross.macho
+          out="$(/tmp/ci_cross/ci_cross.macho)"
           rc=$?
           set -e
+          echo "Mach-O stdout: $out"
           echo "Mach-O exit code: $rc"
           test "$rc" -eq 42
 

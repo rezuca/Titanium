@@ -53,6 +53,7 @@ let mut doc_buf = ""
 let mut fn_cnt = 0
 let mut st_cnt = 0
 let mut en_cnt = 0
+let mut tr_cnt = 0
 
 let mut i = 0
 let mut ls = 0
@@ -91,7 +92,7 @@ while i <= n {
             md = md + "## trait `" + sig + "`\n\n"
             if len(doc_buf) > 0 { md = md + doc_buf + "\n\n" }
             doc_buf = ""
-            st_cnt += 1
+            tr_cnt += 1
         } else if len(ln) == 0 {
             // Keep pending doc comment only if immediately before decl? Reset on blank line
             doc_buf = ""
@@ -103,11 +104,11 @@ while i <= n {
 }
 
 md = md + "---\n\n"
-md = md + "Summary: " + int_to_str(fn_cnt) + " function(s), " + int_to_str(st_cnt) + " struct(s), " + int_to_str(en_cnt) + " enum(s).\n"
+md = md + "Summary: " + int_to_str(fn_cnt) + " function(s), " + int_to_str(st_cnt) + " struct(s), " + int_to_str(en_cnt) + " enum(s), " + int_to_str(tr_cnt) + " trait(s).\n"
 
 if len(out_path) > 0 {
     fs_write(out_path, md)
-    print("Generated docs: " + out_path + " (" + int_to_str(fn_cnt) + " fns, " + int_to_str(st_cnt) + " structs, " + int_to_str(en_cnt) + " enums)")
+    print("Generated docs: " + out_path + " (" + int_to_str(fn_cnt) + " fns, " + int_to_str(st_cnt) + " structs, " + int_to_str(en_cnt) + " enums, " + int_to_str(tr_cnt) + " traits)")
 } else {
     print(md)
 }

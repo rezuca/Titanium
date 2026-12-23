@@ -26,6 +26,10 @@ fn is_stmt_line(line: str) -> bool {
     if len(line) >= 3 and substr(line, 0, 3) == "if " { return true }
     if len(line) >= 6 and substr(line, 0, 6) == "while " { return true }
     if len(line) >= 4 and substr(line, 0, 4) == "for " { return true }
+    if len(line) >= 6 and substr(line, 0, 6) == "trait " { return true }
+    if len(line) >= 5 and substr(line, 0, 5) == "impl " { return true }
+    if len(line) >= 7 and substr(line, 0, 7) == "struct " { return true }
+    if len(line) >= 5 and substr(line, 0, 5) == "enum " { return true }
     return false
 }
 
@@ -33,6 +37,7 @@ fn run_repl() {
     let engine = find_engine()
     let tmp_dir = env_get("TMPDIR", "/tmp")
     let tmp_file = tmp_dir + "/ti_repl_session.ti"
+    let out_file = out_file
     let mut history = ""
     let mut running = true
     print("Titanium REPL  (:help for commands, :quit to exit)")
@@ -57,8 +62,8 @@ fn run_repl() {
             if is_stmt_line(line) {
                 let next_hist = history + line + chr(10)
                 fs_write(tmp_file, next_hist)
-                let rc = shell("'" + engine + "' '" + tmp_file + "' --run > /tmp/ti_repl_out.txt 2>&1")
-                let out = fs_read(tmp_dir + "/ti_repl_out.txt")
+                let rc = shell("'" + engine + "' '" + tmp_file + "' --run > '" + out_file + "' 2>&1")
+                let out = fs_read(out_file)
                 if rc == 0 {
                     history = next_hist
                 }
@@ -81,8 +86,8 @@ fn run_repl() {
             } else {
                 let probe = history + "print(" + line + ")" + chr(10)
                 fs_write(tmp_file, probe)
-                shell("'" + engine + "' '" + tmp_file + "' --run > /tmp/ti_repl_out.txt 2>&1")
-                let out = fs_read(tmp_dir + "/ti_repl_out.txt")
+                shell("'" + engine + "' '" + tmp_file + "' --run > '" + out_file + "' 2>&1")
+                let out = fs_read(out_file)
                 let mut i = 0
                 let mut st = 0
                 let mut in_vm = false
@@ -100,7 +105,7 @@ fn run_repl() {
         }
     }
     if fs_exists(tmp_file) { fs_remove(tmp_file) }
-    if fs_exists(tmp_dir + "/ti_repl_out.txt") { fs_remove(tmp_dir + "/ti_repl_out.txt") }
+    if fs_exists(out_file) { fs_remove(out_file) }
 }
 
 run_repl()
