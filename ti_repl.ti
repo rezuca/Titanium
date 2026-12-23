@@ -47,10 +47,34 @@ fn run_repl() {
         if len(raw) == 0 or line == ":quit" or line == ":q" or line == "exit" {
             running = false
         } else if line == ":help" or line == ":h" {
-            print("Commands: :help  :ir  :clear  :quit")
+            print("Commands: :help  :ir  :vars  :load <file>  :save <file>  :doc <file>  :clear  :quit")
         } else if line == ":clear" {
             history = ""
             print("(session cleared)")
+        } else if line == ":vars" {
+            if len(history) == 0 { print("(empty session)") }
+            else { print(history) }
+        } else if len(line) > 6 and substr(line, 0, 6) == ":load " {
+            let lpath = str_trim(substr(line, 6, len(line) - 6))
+            if fs_exists(lpath) {
+                history = history + fs_read(lpath) + chr(10)
+                print("(loaded " + lpath + ")")
+            } else {
+                print("error: file not found: " + lpath)
+            }
+        } else if len(line) > 6 and substr(line, 0, 6) == ":save " {
+            let spath = str_trim(substr(line, 6, len(line) - 6))
+            fs_write(spath, history)
+            print("(saved " + spath + ")")
+        } else if len(line) > 5 and substr(line, 0, 5) == ":doc " {
+            let dpath = str_trim(substr(line, 5, len(line) - 5))
+            if fs_exists(dpath) {
+                let mut doc_bin = "ti-doc"
+                if fs_exists("./bin/ti-doc") { doc_bin = "./bin/ti-doc" }
+                shell("'" + doc_bin + "' '" + dpath + "'")
+            } else {
+                print("error: file not found: " + dpath)
+            }
         } else if line == ":ir" {
             if len(history) == 0 {
                 print("(empty session)")

@@ -256,4 +256,116 @@ TISRC
 "$T/ti_std_os_elf" | tr '\n' ' ' | grep -q "0 1 9 77 1 0 42 5 2 1 0"
 echo "  PASS (std_os.ti Option/Result/string helpers)"
 
+# Extended std_os.ti & ti-pkg lock/verify smoke checks
+cat std_os.ti > "$T/ti_std_os_ext.ti"
+cat >> "$T/ti_std_os_ext.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let onone = os_opt_none(a)
+let rerr = os_res_err(a, 7)
+let rok = os_res_ok(a, 55)
+print(os_opt_is_none(onone))
+print(os_res_is_err(rerr))
+print(os_res_unwrap_or(rerr, 11))
+print(os_res_unwrap_or(rok, 11))
+let s1 = os_arena_alloc(a, 8)
+let _ = mem_write8(s1, 97)
+let _ = mem_write8(s1 + 1, 98)
+let _ = mem_write8(s1 + 2, 0)
+let s2 = os_arena_alloc(a, 8)
+let copied = os_str_copy(s2, s1)
+let pref = os_arena_alloc(a, 4)
+let _ = mem_write8(pref, 97)
+let _ = mem_write8(pref + 1, 0)
+print(copied)
+print(os_str_starts_with(s2, pref))
+let buf = os_arena_alloc(a, 8)
+let _ = os_mem_set(buf, 33, 4)
+print(mem_read8(buf + 3))
+let v = os_vec_new(4)
+let _ = os_vec_push(v, 10)
+let _ = os_vec_push(v, 20)
+print(os_vec_contains(v, 20))
+print(os_vec_sum(v))
+let _ = os_vec_clear(v)
+print(os_vec_is_empty(v))
+print(os_abs(0 - 9))
+print(os_min(3, 8))
+print(os_max(3, 8))
+print(os_clamp(99, 0, 50))
+TISRC
+./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_ext.ti" -o "$T/ti_std_os_ext_elf" > /dev/null
+"$T/ti_std_os_ext_elf" | tr '\n' ' ' | grep -q "1 1 11 55 2 1 33 1 30 1 9 3 8 50"
+mkdir -p "$T/ti_pkg_smoke"
+(cd "$T/ti_pkg_smoke" && "$OLDPWD/bin/ti-pkg" init demo > /dev/null && "$OLDPWD/bin/ti-pkg" lock > /dev/null && "$OLDPWD/bin/ti-pkg" verify > /dev/null)
+echo "  PASS (extended std_os.ti helpers & ti-pkg lock/verify)"
+
+# Negative lockfile tamper check, ti-doc const check, os_str_chr & os_vec_reverse
+printf '/// Default limit\nconst MAX_ITEMS = 64\n' > "$T/ti_const_doc.ti"
+./bin/ti-doc "$T/ti_const_doc.ti" | grep -q "## const"
+(cd "$T/ti_pkg_smoke" && printf 'print("tampered")\n' > src/main.ti && if "$OLDPWD/bin/ti-pkg" verify > /dev/null 2>&1; then echo "FAIL: tampered lockfile accepted"; exit 1; fi)
+cat std_os.ti > "$T/ti_std_os_more.ti"
+cat >> "$T/ti_std_os_more.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let s = os_arena_alloc(a, 8)
+let _ = mem_write8(s, 116)
+let _ = mem_write8(s + 1, 105)
+let _ = mem_write8(s + 2, 0)
+let p = os_str_chr(s, 105)
+print(p - s)
+print(os_str_chr(s, 122))
+let v = os_vec_new(4)
+let _ = os_vec_push(v, 1)
+let _ = os_vec_push(v, 2)
+let _ = os_vec_push(v, 3)
+let _ = os_vec_reverse(v)
+print(os_vec_get(v, 0))
+print(os_vec_get(v, 2))
+TISRC
+./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_more.ti" -o "$T/ti_std_os_more_elf" > /dev/null
+"$T/ti_std_os_more_elf" | tr '\n' ' ' | grep -q "1 0 3 1"
+echo "  PASS (ti-doc const, negative lockfile verify, os_str_chr/os_vec_reverse)"
+
+# Extended std_os math/bit/char/str/mem/vec, ti-doc impl, ti-lsp const, ti-pkg tree
+printf '/// Build tag\nconst BUILD_TAG = 7\nimpl Draw for Box { fn draw() {} }\n' > "$T/ti_impl_const.ti"
+./bin/ti-doc "$T/ti_impl_const.ti" | grep -q "## impl"
+./bin/ti-lsp --complete "$T/ti_impl_const.ti" BU | grep -q "BUILD_TAG"
+(cd "$T/ti_pkg_smoke" && "$OLDPWD/bin/ti-pkg" tree | grep -q "main.ti")
+cat std_os.ti > "$T/ti_std_os_50.ti"
+cat >> "$T/ti_std_os_50.ti" << 'TISRC'
+print(os_sign(0 - 5))
+print(os_div_ceil(10, 3))
+print(os_align_up(13, 8))
+print(os_is_pow2(16))
+print(os_next_pow2(10))
+print(os_pow_int(2, 10))
+print(os_gcd(48, 18))
+print(os_lcm(4, 6))
+print(os_isqrt(81))
+print(os_popcount(13))
+print(os_bit_test(os_bit_set(0, 3), 3))
+print(os_to_upper(97))
+print(os_to_lower(65))
+let a = os_arena_new(4096)
+let s = os_arena_alloc(a, 16)
+let _ = mem_write8(s, 45)
+let _ = mem_write8(s + 1, 52)
+let _ = mem_write8(s + 2, 50)
+let _ = mem_write8(s + 3, 0)
+print(os_str_to_int(s))
+let v = os_vec_new(8)
+let _ = os_vec_push(v, 3)
+let _ = os_vec_push(v, 1)
+let _ = os_vec_push(v, 1)
+let _ = os_vec_push(v, 2)
+let _ = os_vec_sort(v)
+print(os_vec_is_sorted(v))
+print(os_vec_dedup_sorted(v))
+print(os_vec_min(v))
+print(os_vec_max(v))
+print(os_vec_product(v))
+TISRC
+./bin/ti-cli build --target "$TARGET" "$T/ti_std_os_50.ti" -o "$T/ti_std_os_50_elf" > /dev/null
+"$T/ti_std_os_50_elf" | tr '\n' ' ' | grep -q -- "-1 4 16 1 16 1024 6 12 9 3 1 65 97 -42 1 3 1 3 6"
+echo "  PASS (std_os 46 new helpers, ti-doc impl, ti-lsp const, ti-pkg tree)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

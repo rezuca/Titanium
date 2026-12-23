@@ -442,7 +442,11 @@ while pass < 2 {
             arm_mul_reg(code, cc, d % 15, a % 15, b % 15)
             last_reg = d % 15
         } else if op == 9 {
+            // Explicit cbz zero-divisor guard for deterministic DIV-by-zero == 0
+            arm_cbz_delta(code, cc, b % 15, 12)
             arm_sdiv_reg(code, cc, d % 15, a % 15, b % 15)
+            arm_b_delta(code, cc, 8)
+            arm_movz(code, cc, d % 15, 0)
             last_reg = d % 15
         } else if op == 10 {
             // Hardware ARM64 sdiv returns 0 when divisor is 0; guard MOD to return 0 cleanly too

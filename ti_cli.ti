@@ -12,7 +12,7 @@
 //   ti-cli check <file.ti>                                 Static checks via titanium.ti
 //   ti-cli fmt <file.ti> [--stdout]                        Format Titanium source via titanium.ti
 //   ti-cli lsp [--check <file.ti>]                         Start JSON-RPC LSP server
-//   ti-cli pkg <init|info|check> [args...]                 Manage titanium.toml packages
+//   ti-cli pkg <init|info|check|lock|verify|list|tree|run|build|test|clean> [args...]                 Manage titanium.toml packages
 //   ti-cli help                                            Show this help message
 
 fn ends_with(s: str, suf: str) -> bool {
@@ -168,7 +168,7 @@ fn print_help() {
     print("  titanium check <file.ti>                                 Run static checks")
     print("  titanium fmt <file.ti> [--stdout]                        Format source file")
     print("  titanium lsp [--check <file.ti>]                         Start JSON-RPC LSP server")
-    print("  titanium pkg <init|info|check> [args...]                 Manage titanium.toml packages")
+    print("  titanium pkg <init|info|check|lock|verify|list|tree|run|build|test|clean> [args...]                 Manage titanium.toml packages")
     print("  titanium cap <file.ti> [--allow ...|--manifest ...]      Audit fs/net/shell/env effects")
     print("  titanium test [file.ti]                                  Run test suite on Engine")
     print("  titanium help                                            Show this help")

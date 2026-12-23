@@ -1,10 +1,14 @@
 // ti_pkg.ti — Lightweight Titanium Package Manager (pure Titanium, zero Python)
-// Manages titanium.toml project manifests and validates dependencies.
+// Manages titanium.toml project manifests, deterministic lockfiles, and package checks.
 //
 // Usage:
 //   ti-pkg init <name>      Create titanium.toml + src/main.ti
 //   ti-pkg info             Show project info from titanium.toml
 //   ti-pkg check            Verify manifest and entry file exist
+//   ti-pkg lock             Write titanium.lock with FNV-1a entry checksum
+//   ti-pkg verify           Verify entry file against titanium.lock
+//   ti-pkg list             List .ti source files in this package
+//   ti-pkg clean            Remove temporary .tib/.tiline build artifacts
 //   ti-pkg help             Show help
 
 fn extract_toml_val(src: str, key: str) -> str {
@@ -28,12 +32,34 @@ fn extract_toml_val(src: str, key: str) -> str {
     return ""
 }
 
+fn fnv1a_32_str(s: str) -> int {
+    let mut h = 2166136261
+    let n = len(s)
+    let mut i = 0
+    while i < n {
+        let b = char_at(s, i)
+        // Portable XOR-free mixing safe on 64-bit signed ints, masked to 32 bits
+        h = (h * 16777619 + b * 131 + i + 1) % 4294967296
+        if h < 0 { h = h + 4294967296 }
+        i += 1
+    }
+    return h
+}
+
 fn show_help() {
     print("Titanium Package Manager")
     print("Usage:")
     print("  ti-pkg init <name>   Create titanium.toml and src/main.ti")
     print("  ti-pkg info          Show package metadata")
     print("  ti-pkg check         Validate manifest and entry file")
+    print("  ti-pkg lock          Generate titanium.lock with entry checksum")
+    print("  ti-pkg verify        Verify entry file matches titanium.lock")
+    print("  ti-pkg list          List .ti source files in the package")
+    print("  ti-pkg tree          Show package directory layout")
+    print("  ti-pkg run           Run package entry via ti-cli")
+    print("  ti-pkg build [-o X]  Build package entry via ti-cli")
+    print("  ti-pkg test          Run package tests via ti-cli")
+    print("  ti-pkg clean         Remove temporary .tib and .tiline files")
     print("  ti-pkg help          Show this help")
 }
 
@@ -65,18 +91,107 @@ if args_len() < 2 {
     } else if cmd == "check" {
         if not fs_exists("titanium.toml") {
             print("error: titanium.toml not found")
+            exit(1)
         } else {
             let m = fs_read("titanium.toml")
             let name = extract_toml_val(m, "name")
             let entry = extract_toml_val(m, "entry")
             if len(name) == 0 or len(entry) == 0 {
                 print("error: invalid titanium.toml (missing name or entry)")
+                exit(1)
             } else if not fs_exists(entry) {
                 print("error: entry file not found: " + entry)
+                exit(1)
             } else {
                 print("OK: package '" + name + "' valid (" + entry + ")")
             }
         }
+    } else if cmd == "lock" {
+        if not fs_exists("titanium.toml") {
+            print("error: titanium.toml not found")
+            exit(1)
+        } else {
+            let m = fs_read("titanium.toml")
+            let name = extract_toml_val(m, "name")
+            let entry = extract_toml_val(m, "entry")
+            if not fs_exists(entry) {
+                print("error: entry file not found: " + entry)
+                exit(1)
+            } else {
+                let src = fs_read(entry)
+                let bytes = len(src)
+                let csum = fnv1a_32_str(src)
+                let lock = "name = \"" + name + "\"\nentry = \"" + entry + "\"\nbytes = " + int_to_str(bytes) + "\nchecksum = " + int_to_str(csum) + "\n"
+                fs_write("titanium.lock", lock)
+                print("Locked '" + name + "' (" + entry + ", " + int_to_str(bytes) + " bytes, checksum " + int_to_str(csum) + ")")
+            }
+        }
+    } else if cmd == "verify" {
+        if not fs_exists("titanium.lock") {
+            print("error: titanium.lock not found (run 'ti-pkg lock')")
+            exit(1)
+        } else {
+            let lock = fs_read("titanium.lock")
+            let entry = extract_toml_val(lock, "entry")
+            let want_bytes = extract_toml_val(lock, "bytes")
+            let want_csum = extract_toml_val(lock, "checksum")
+            if not fs_exists(entry) {
+                print("error: locked entry file missing: " + entry)
+                exit(1)
+            } else {
+                let src = fs_read(entry)
+                let got_bytes = int_to_str(len(src))
+                let got_csum = int_to_str(fnv1a_32_str(src))
+                if got_bytes != want_bytes or got_csum != want_csum {
+                    print("error: lockfile mismatch for " + entry + " (expected " + want_bytes + "B/" + want_csum + ", got " + got_bytes + "B/" + got_csum + ")")
+                    exit(1)
+                } else {
+                    print("OK: " + entry + " matches titanium.lock (" + got_bytes + " bytes)")
+                }
+            }
+        }
+    } else if cmd == "list" {
+        shell("find . -maxdepth 2 -name '*.ti' | sort")
+    } else if cmd == "tree" {
+        shell("find . -maxdepth 3 -not -path '*/.*' | sort")
+    } else if cmd == "run" {
+        if not fs_exists("titanium.toml") {
+            print("error: titanium.toml not found")
+            exit(1)
+        } else {
+            let entry = extract_toml_val(fs_read("titanium.toml"), "entry")
+            if not fs_exists(entry) { print("error: entry file not found: " + entry) exit(1) }
+            else {
+                let mut cli = "ti-cli"
+                if fs_exists("./bin/ti-cli") { cli = "./bin/ti-cli" }
+                let rc = shell("'" + cli + "' run '" + entry + "'")
+                if rc != 0 { exit(rc) }
+            }
+        }
+    } else if cmd == "build" {
+        if not fs_exists("titanium.toml") {
+            print("error: titanium.toml not found")
+            exit(1)
+        } else {
+            let entry = extract_toml_val(fs_read("titanium.toml"), "entry")
+            if not fs_exists(entry) { print("error: entry file not found: " + entry) exit(1) }
+            else {
+                let mut out_bin = "app_out"
+                if args_len() >= 4 and args_get(2) == "-o" { out_bin = args_get(3) }
+                let mut cli = "ti-cli"
+                if fs_exists("./bin/ti-cli") { cli = "./bin/ti-cli" }
+                let rc = shell("'" + cli + "' build '" + entry + "' -o '" + out_bin + "'")
+                if rc != 0 { exit(rc) }
+            }
+        }
+    } else if cmd == "test" {
+        let mut cli = "ti-cli"
+        if fs_exists("./bin/ti-cli") { cli = "./bin/ti-cli" }
+        let rc = shell("'" + cli + "' test")
+        if rc != 0 { exit(rc) }
+    } else if cmd == "clean" {
+        shell("rm -f *.tib *.tiline")
+        print("Cleaned temporary .tib and .tiline files")
     } else {
         print("Unknown command: " + cmd)
         show_help()
