@@ -499,7 +499,8 @@ fn os_res_unwrap_or(res: int, fallback: int) -> int {
 fn os_str_copy(dst: int, src: int) -> int {
     let mut i = 0
     while mem_read8(src + i) != 0 {
-        let _ = mem_write8(dst + i, mem_read8(src + i))
+        let b = mem_read8(src + i)
+        let _ = mem_write8(dst + i, b)
         i += 1
     }
     let _ = mem_write8(dst + i, 0)
@@ -581,12 +582,13 @@ fn os_clamp(x: int, lo: int, hi: int) -> int {
 // --- String Search & In-Place Vector Reverse ---
 fn os_str_chr(ptr: int, ch: int) -> int {
     let mut i = 0
-    while true {
-        let c = mem_read8(ptr + i)
+    let mut c = mem_read8(ptr)
+    while c != 0 {
         if c == ch { return ptr + i }
-        if c == 0 { return 0 }
         i += 1
+        c = mem_read8(ptr + i)
     }
+    if ch == 0 { return ptr + i }
     return 0
 }
 
@@ -595,7 +597,8 @@ fn os_vec_reverse(v: int) -> int {
     let mut r = os_vec_len(v) - 1
     while l < r {
         let tmp = os_vec_get(v, l)
-        let _ = os_vec_set(v, l, os_vec_get(v, r))
+        let rval = os_vec_get(v, r)
+        let _ = os_vec_set(v, l, rval)
         let _ = os_vec_set(v, r, tmp)
         l += 1
         r -= 1
@@ -853,7 +856,8 @@ fn os_mem_swap(a: int, b: int, n: int) -> int {
     let mut i = 0
     while i < n {
         let tmp = mem_read8(a + i)
-        let _ = mem_write8(a + i, mem_read8(b + i))
+        let bv = mem_read8(b + i)
+        let _ = mem_write8(a + i, bv)
         let _ = mem_write8(b + i, tmp)
         i += 1
     }
@@ -931,7 +935,8 @@ fn os_vec_max(v: int) -> int {
 
 fn os_vec_swap(v: int, i: int, j: int) -> int {
     let tmp = os_vec_get(v, i)
-    let _ = os_vec_set(v, i, os_vec_get(v, j))
+    let jval = os_vec_get(v, j)
+    let _ = os_vec_set(v, i, jval)
     let _ = os_vec_set(v, j, tmp)
     return v
 }
@@ -951,7 +956,8 @@ fn os_vec_copy(dst: int, src: int) -> int {
     let n = os_vec_len(src)
     let mut i = 0
     while i < n {
-        let _ = os_vec_push(dst, os_vec_get(src, i))
+        let sv = os_vec_get(src, i)
+        let _ = os_vec_push(dst, sv)
         i += 1
     }
     return dst
@@ -997,7 +1003,8 @@ fn os_vec_dedup_sorted(v: int) -> int {
     let mut r = 1
     while r < n {
         if os_vec_get(v, r) != os_vec_get(v, w - 1) {
-            let _ = os_vec_set(v, w, os_vec_get(v, r))
+            let rv = os_vec_get(v, r)
+            let _ = os_vec_set(v, w, rv)
             w += 1
         }
         r += 1
