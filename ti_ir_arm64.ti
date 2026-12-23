@@ -373,27 +373,38 @@ fn a64_exit0(c: Vec, cc: Vec) {
 
 // Silicon-verified print_int subroutine (from ti_arm64_elf.ti)
 fn a64_emit_print_int_sub(c: Vec, cc: Vec) {
-    emit_u32(c, cc, 2847898621)
-    emit_u32(c, cc, 3506471935)
-    emit_u32(c, cc, 2432729057)
-    emit_u32(c, cc, 1384120649)
-    emit_u32(c, cc, 956301353)
-    emit_u32(c, cc, 3531604299)
-    emit_u32(c, cc, 3531604002)
-    emit_u32(c, cc, 2596997129)
-    emit_u32(c, cc, 2601222442)
-    emit_u32(c, cc, 285262154)
-    emit_u32(c, cc, 3506439201)
-    emit_u32(c, cc, 956301354)
-    emit_u32(c, cc, 2432697410)
-    emit_u32(c, cc, 2852717536)
-    emit_u32(c, cc, 3053453088)
-    emit_u32(c, cc, 3531604000)
-    emit_u32(c, cc, 3531606024)
-    emit_u32(c, cc, 3556769793)
-    emit_u32(c, cc, 2432730111)
-    emit_u32(c, cc, 2831252477)
-    emit_u32(c, cc, 3596551104)
+    emit_u32(c, cc, 2847898621) // stp x29, x30, [sp, #-16]!
+    emit_u32(c, cc, 3506471935) // sub sp, sp, #32
+    emit_u32(c, cc, 2432729057) // add x1, sp, #31
+    emit_u32(c, cc, 1384120649) // mov w9, #10 ('\n')
+    emit_u32(c, cc, 956301353)  // strb w9, [x1]
+    emit_u32(c, cc, 3531604299) // mov x11, #10
+    emit_u32(c, cc, 3531604002) // mov x2, #1
+    // Signed negative handling: x12 = (x0 < 0 ? 1 : 0); if x0 < 0 { x0 = -x0 }
+    emit_u32(c, cc, 3531603980) // mov x12, #0
+    emit_u32(c, cc, 4043309087) // cmp x0, #0
+    emit_u32(c, cc, 1409286250) // b.ge +12
+    emit_u32(c, cc, 3405775840) // neg x0, x0
+    emit_u32(c, cc, 3531604012) // mov x12, #1
+    emit_u32(c, cc, 2596997129) // udiv x9, x0, x11
+    emit_u32(c, cc, 2601222442) // msub x10, x9, x11, x0
+    emit_u32(c, cc, 285262154)  // add w10, w10, #'0'
+    emit_u32(c, cc, 3506439201) // sub x1, x1, #1
+    emit_u32(c, cc, 956301354)  // strb w10, [x1]
+    emit_u32(c, cc, 2432697410) // add x2, x2, #1
+    emit_u32(c, cc, 2852717536) // mov x0, x9
+    emit_u32(c, cc, 3053453088) // cbnz x0, -28
+    emit_u32(c, cc, 3019899052) // cbz x12, +20
+    emit_u32(c, cc, 1384121773) // mov w13, #'-'
+    emit_u32(c, cc, 3506439201) // sub x1, x1, #1
+    emit_u32(c, cc, 956301357)  // strb w13, [x1]
+    emit_u32(c, cc, 2432697410) // add x2, x2, #1
+    emit_u32(c, cc, 3531604000) // mov x0, #1
+    emit_u32(c, cc, 3531606024) // mov x8, #64 (SYS_write)
+    emit_u32(c, cc, 3556769793) // svc #0
+    emit_u32(c, cc, 2432730111) // add sp, sp, #32
+    emit_u32(c, cc, 2831252477) // ldp x29, x30, [sp], #16
+    emit_u32(c, cc, 3596551104) // ret
 }
 
 // --- .tib loader helpers ---
