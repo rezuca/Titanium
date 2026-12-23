@@ -55,6 +55,7 @@ jobs:
               p = f.read()
           assert p[:2] == b"MZ" and p[64:68] == b"PE\x00\x00", "bad PE header"
           assert struct.unpack_from("<H", p, 68)[0] == 0x8664, "bad AMD64 machine"
+          assert struct.unpack_from("<H", p, 70)[0] == 2, "expected 2 sections (.text + .idata)"
           assert p[512:519] == b"\x48\x81\xec\x00\x02\x00\x00", "bad PE32+ x86-64 prologue"
           vsize = struct.unpack_from("<I", p, 336)[0]
           assert vsize > 16 and p[512 + vsize - 1] == 0xC3, "bad PE32+ x86-64 epilogue"

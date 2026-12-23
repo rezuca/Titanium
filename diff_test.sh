@@ -194,6 +194,8 @@ printf 'fn bad() -> int { return "no" }\n' > "$T/ti_bad_ret.ti"
 if ./bin/ti-ir "$T/ti_bad_ret.ti" > /dev/null 2>&1; then echo "FAIL: bad return accepted"; exit 1; fi
 printf 'fn add(a: int, b: int) -> int { return a + b }\nprint(add(1))\n' > "$T/ti_bad_arity.ti"
 if ./bin/ti-ir "$T/ti_bad_arity.ti" > /dev/null 2>&1; then echo "FAIL: bad arity accepted"; exit 1; fi
+printf 'let x = 1\nx = 2\n' > "$T/ti_bad_mut.ti"
+if ./bin/ti-ir "$T/ti_bad_mut.ti" > /dev/null 2>&1; then echo "FAIL: immutable let reassign accepted"; exit 1; fi
 printf 'trait Draw { fn draw() }\nimpl Draw for Box {}\n' > "$T/ti_bad_trait.ti"
 if ./bin/ti-ir "$T/ti_bad_trait.ti" > /dev/null 2>&1; then echo "FAIL: missing trait method accepted"; exit 1; fi
 # Mach-O 64 & PE32+ codegen smoke checks (2-pass branches/mod/locals)

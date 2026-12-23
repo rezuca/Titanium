@@ -387,7 +387,8 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
 
     if k == 1 and (t == "let" or t == "const") {
         let mut lp = p + 1
-        if lp < tlen and svec_get(tk_t, lp) == "mut" { lp += 1 }
+        let mut is_mut_decl = 0
+        if lp < tlen and svec_get(tk_t, lp) == "mut" { is_mut_decl = 1 lp += 1 }
         let vn = svec_get(tk_t, lp)
         lp += 1
         let mut ann = 0
@@ -400,7 +401,7 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
         let eid = parse_or(tk_k, tk_t, tk_l, pos_b, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext)
         let mut sk = 5
         if t == "const" { sk = 6 }
-        return ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sk, 0, eid, -1, -1, ann, ln, vn)
+        return ast_add(nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sk, is_mut_decl, eid, -1, -1, ann, ln, vn)
     }
 
     if k == 1 and t == "print" and p + 1 < tlen and svec_get(tk_t, p + 1) == "(" {
@@ -701,7 +702,13 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
                 if gt == "<" { gd += 1 }
                 else if gt == ">" { gd -= 1 }
                 else if gd == 1 and gt == "," { expect_g = true }
-                else if gd == 1 and expect_g and vec_get(tk_k, fp) == 1 {
+                else if gd == 1 and gt == ":" {
+                    if fp + 1 < tlen and vec_get(tk_k, fp + 1) == 1 {
+                        let btrait = svec_get(tk_t, fp + 1)
+                        svec_push(gnames, "__bound__:" + btrait)
+                    }
+                    expect_g = false
+                } else if gd == 1 and expect_g and vec_get(tk_k, fp) == 1 {
                     svec_push(gnames, gt)
                     expect_g = false
                 }
@@ -725,8 +732,11 @@ fn parse_stmt(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Vec, 
                     pty = type_from_name(tnm)
                     let mut gi = 0
                     while gi < gcnt {
-                        if svec_get(gnames, gi) == tnm { pty = 100 + gi gi = gcnt }
-                        else { gi += 1 }
+                        let gn = svec_get(gnames, gi)
+                        if len(gn) < 10 or substr(gn, 0, 10) != "__bound__:" {
+                            if gn == tnm { pty = 100 + gi gi = gcnt }
+                        }
+                        gi += 1
                     }
                     fp += 1
                 }
@@ -867,7 +877,7 @@ fn fold_node(id: int, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, nextra: Vec, 
     }
 }
 
-fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntype: Vec, nline: Vec, ntext: SVec, sym_n: SVec, sym_t: Vec, errs: Vec) -> int {
+fn infer_node(id: int, nk: Vec, nval: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec, ntype: Vec, nline: Vec, ntext: SVec, sym_n: SVec, sym_t: Vec, errs: Vec) -> int {
     if id < 0 { return 0 }
     let k = vec_get(nk, id)
     let ln = vec_get(nline, id)
@@ -892,8 +902,8 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
         return vt
     }
     if k == 4 {
-        let lt = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
-        let rt = infer_node(vec_get(nright, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let lt = infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let rt = infer_node(vec_get(nright, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         if lt != 0 and rt != 0 and lt != rt {
             if txt == "+" and (lt == 2 or rt == 2) {
                 vec_set(ntype, id, 2)
@@ -914,7 +924,7 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
     }
     if k == 5 or k == 6 {
         let ann = vec_get(ntype, id)
-        let vt = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let vt = infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         if ann != 0 and vt != 0 and ann != vt {
             print("error[TypeError] (line " + int_to_str(ln) + "): type mismatch for '" + txt + "' (expected " + type_name(ann) + ", found " + type_name(vt) + ")")
             vec_set(errs, 0, vec_get(errs, 0) + 1)
@@ -928,6 +938,7 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
         vec_set(sym_t, sc, ft)
         let mut is_const = 0
         if k == 6 { is_const = 1 }
+        else if k == 5 and vec_get(nval, id) == 0 { is_const = 2 }
         vec_set(sym_t, 1024 + sc, is_const)
         vec_set(sym_t, 2048 + sc, 0)
         return ft
@@ -940,52 +951,55 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
         } else if vec_get(sym_t, 1024 + idx) == 1 {
             print("error[MutabilityError] (line " + int_to_str(ln) + "): cannot reassign const '" + txt + "'")
             vec_set(errs, 0, vec_get(errs, 0) + 1)
+        } else if vec_get(sym_t, 1024 + idx) == 2 {
+            print("error[MutabilityError] (line " + int_to_str(ln) + "): cannot reassign immutable variable '" + txt + "' (use 'let mut')")
+            vec_set(errs, 0, vec_get(errs, 0) + 1)
         } else if vec_get(sym_t, 3072 + idx) > 0 {
             print("error[BorrowError] (line " + int_to_str(ln) + "): cannot mutate '" + txt + "' while borrowed")
             vec_set(errs, 0, vec_get(errs, 0) + 1)
         }
-        let vt = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let vt = infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         if idx >= 1 { vec_set(sym_t, 2048 + idx, 0) }
         vec_set(ntype, id, vt)
         return vt
     }
     if k == 7 or k == 8 {
-        let at = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let at = infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         vec_set(ntype, id, at)
         return at
     }
     if k == 11 {
         let mut cur = vec_get(nleft, id)
         while cur >= 0 {
-            infer_node(cur, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+            infer_node(cur, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
             cur = vec_get(nnext, cur)
         }
         return 0
     }
     if k == 12 {
-        let ct = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let ct = infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         if ct == 2 {
             print("error[TypeError] (line " + int_to_str(ln) + "): if condition cannot be str")
             vec_set(errs, 0, vec_get(errs, 0) + 1)
         }
         let saved = vec_get(sym_t, 0)
-        infer_node(vec_get(nright, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        infer_node(vec_get(nright, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         vec_set(sym_t, 0, saved)
         let eb = vec_get(nextra, id)
         if eb >= 0 {
-            infer_node(eb, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+            infer_node(eb, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
             vec_set(sym_t, 0, saved)
         }
         return 0
     }
     if k == 13 {
-        let wt = infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let wt = infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         if wt == 2 {
             print("error[TypeError] (line " + int_to_str(ln) + "): while condition cannot be str")
             vec_set(errs, 0, vec_get(errs, 0) + 1)
         }
         let saved = vec_get(sym_t, 0)
-        infer_node(vec_get(nright, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        infer_node(vec_get(nright, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         vec_set(sym_t, 0, saved)
         return 0
     }
@@ -999,21 +1013,21 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
             vec_set(sym_t, sc, vec_get(nextra, prm))
             prm = vec_get(nnext, prm)
         }
-        infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         vec_set(sym_t, 0, saved)
         return vec_get(nextra, id)
     }
     if k == 17 {
-        infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         return 3
     }
     if k == 20 {
-        infer_node(vec_get(nleft, id), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        infer_node(vec_get(nleft, id), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         return 0
     }
     if k == 21 {
         let inner = vec_get(nleft, id)
-        let vt = infer_node(inner, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let vt = infer_node(inner, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         if inner >= 0 and vec_get(nk, inner) == 3 {
             let vnm = svec_get(ntext, inner)
             let midx = find_sym(sym_n, vec_get(sym_t, 0), vnm)
@@ -1023,7 +1037,7 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
     }
     if k == 23 or k == 24 {
         let inner = vec_get(nleft, id)
-        let vt = infer_node(inner, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        let vt = infer_node(inner, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         if inner >= 0 and vec_get(nk, inner) == 3 {
             let vnm = svec_get(ntext, inner)
             let bidx = find_sym(sym_n, vec_get(sym_t, 0), vnm)
@@ -1072,7 +1086,7 @@ fn infer_node(id: int, nk: Vec, nleft: Vec, nright: Vec, nextra: Vec, nnext: Vec
     if k == 16 {
         let mut arg = vec_get(nleft, id)
         while arg >= 0 {
-            infer_node(arg, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+            infer_node(arg, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
             arg = vec_get(nnext, arg)
         }
         return 0
@@ -4000,7 +4014,7 @@ if args_len() < 2 {
     let mut fi0 = 0
     while fi0 < vec_len(fn_roots) {
         let fnode = vec_get(fn_roots, fi0)
-        infer_node(fnode, nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        infer_node(fnode, nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         let dret = vec_get(nextra, fnode)
         if dret > 0 and dret < 100 {
             check_fn_returns(vec_get(nleft, fnode), svec_get(ntext, fnode), dret, nk, nleft, nright, nextra, nnext, ntype, nline, errs)
@@ -4009,7 +4023,7 @@ if args_len() < 2 {
     }
     let mut ri = 0
     while ri < vec_len(roots) {
-        infer_node(vec_get(roots, ri), nk, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
+        infer_node(vec_get(roots, ri), nk, nval, nleft, nright, nextra, nnext, ntype, nline, ntext, sym_n, sym_t, errs)
         ri += 1
     }
     let mono_names = svec_new()

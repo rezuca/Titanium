@@ -1,8 +1,9 @@
-// ti_ir_macho.ti — Zero-Linker Mach-O 64 (macOS ARM64) Emitter from Titanium .tib IR
+// ti_ir_macho.ti — Zero-Linker Mach-O 64 (macOS ARM64) Compiler from Titanium .tib IR
 // Pure Titanium, zero clang, zero ld64.
 // Emits a valid MH_MAGIC_64 ARM64 executable (__PAGEZERO, __TEXT/__text, LC_MAIN)
 // lowering CONST_INT, CONST_BOOL, CONST_STR, LOAD/STORE, ADD, SUB, MUL, DIV, MOD,
-// EQ..GE, PRINT (strings via BSD SYS_write 0x2000004), and 2-pass LABEL/JMP/JZ
+// EQ..GE, PRINT (signed ints & strings via BSD SYS_write 0x2000004), 2-pass
+// LABEL/JMP/JZ, and FUNC/ENDFUNC/PARAM/ARG/CALL/RET (op 22..26, 12)
 // to native ARM64 instructions (x0..x14, scratch x15) exiting via SYS_exit (0x2000001).
 //
 // Usage:
@@ -122,54 +123,49 @@ fn arm_mov_reg(buf: Vec, cnt: Vec, rd: int, rn: int) {
 }
 
 fn arm_add_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
-    // add x<rd>, x<rn>, x<rm> (0x8B000000)
     emit_u32(buf, cnt, 2332033024 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
 }
 
 fn arm_sub_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
-    // sub x<rd>, x<rn>, x<rm> (0xCB000000)
     emit_u32(buf, cnt, 3405774848 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
 }
 
 fn arm_mul_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
-    // mul x<rd>, x<rn>, x<rm> = madd x<rd>, x<rn>, x<rm>, xzr (0x9B007C00)
     emit_u32(buf, cnt, 2600499200 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
 }
 
 fn arm_sdiv_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int) {
-    // sdiv x<rd>, x<rn>, x<rm> (0x9AC00C00)
     emit_u32(buf, cnt, 2596277248 + ((rm % 32) * 65536) + ((rn % 32) * 32) + (rd % 32))
 }
 
 fn arm_msub_reg(buf: Vec, cnt: Vec, rd: int, rn: int, rm: int, ra: int) {
-    // msub x<rd>, x<rn>, x<rm>, x<ra> (0x9B008000)
     emit_u32(buf, cnt, 2600501248 + ((rm % 32) * 65536) + ((ra % 32) * 1024) + ((rn % 32) * 32) + (rd % 32))
 }
 
 fn arm_cmp_reg(buf: Vec, cnt: Vec, rn: int, rm: int) {
-    // subs xzr, x<rn>, x<rm> (0xEB00001F)
     emit_u32(buf, cnt, 3942645791 + ((rm % 32) * 65536) + ((rn % 32) * 32))
 }
 
 fn arm_cset_reg(buf: Vec, cnt: Vec, rd: int, cset_base: int) {
-    // csinc x<rd>, xzr, xzr, invert(cond)
     emit_u32(buf, cnt, cset_base + (rd % 32))
 }
 
 fn arm_b_delta(buf: Vec, cnt: Vec, delta: int) {
-    // b #imm26 (0x14000000)
     let imm26 = (((delta / 4) % 67108864) + 67108864) % 67108864
     emit_u32(buf, cnt, 335544320 + imm26)
 }
 
+fn arm_bl_delta(buf: Vec, cnt: Vec, delta: int) {
+    let imm26 = (((delta / 4) % 67108864) + 67108864) % 67108864
+    emit_u32(buf, cnt, 2483027968 + imm26)
+}
+
 fn arm_cbz_delta(buf: Vec, cnt: Vec, rt: int, delta: int) {
-    // cbz x<rt>, #imm19 (0xB4000000)
     let imm19 = (((delta / 4) % 524288) + 524288) % 524288
     emit_u32(buf, cnt, 3019898880 + (imm19 * 32) + (rt % 32))
 }
 
 fn arm_adr_x1(buf: Vec, cnt: Vec, delta: int) {
-    // adr x1, #delta (0x10000001)
     let norm = ((delta % 2097152) + 2097152) % 2097152
     let immlo = norm % 4
     let immhi = (norm / 4) % 524288
@@ -177,18 +173,55 @@ fn arm_adr_x1(buf: Vec, cnt: Vec, delta: int) {
 }
 
 fn arm_sub_sp(buf: Vec, cnt: Vec, imm: int) {
-    // sub sp, sp, #imm (0xD10003FF | (imm << 10))
     emit_u32(buf, cnt, 3506439167 + ((imm % 4096) * 1024))
 }
 
+fn arm_add_sp(buf: Vec, cnt: Vec, imm: int) {
+    emit_u32(buf, cnt, 2432697343 + ((imm % 4096) * 1024))
+}
+
 fn arm_str_sp(buf: Vec, cnt: Vec, rt: int, slot: int) {
-    // str x<rt>, [sp, #(slot*8)] (0xF90003E0 | (slot << 10) | rt)
     emit_u32(buf, cnt, 4177527776 + ((slot % 512) * 1024) + (rt % 32))
 }
 
 fn arm_ldr_sp(buf: Vec, cnt: Vec, rt: int, slot: int) {
-    // ldr x<rt>, [sp, #(slot*8)] (0xF94003E0 | (slot << 10) | rt)
     emit_u32(buf, cnt, 4181722080 + ((slot % 512) * 1024) + (rt % 32))
+}
+
+// Signed 64-bit decimal printer using macOS BSD SYS_write (0x2000004, svc #0x80)
+fn macho_emit_print_int_sub(c: Vec, cc: Vec) {
+    emit_u32(c, cc, 2847898621) // stp x29, x30, [sp, #-16]!
+    emit_u32(c, cc, 3506471935) // sub sp, sp, #32
+    emit_u32(c, cc, 2432729057) // add x1, sp, #31
+    emit_u32(c, cc, 1384120649) // mov w9, #10 ('\n')
+    emit_u32(c, cc, 956301353)  // strb w9, [x1]
+    emit_u32(c, cc, 3531604299) // mov x11, #10
+    emit_u32(c, cc, 3531604002) // mov x2, #1
+    emit_u32(c, cc, 3531603980) // mov x12, #0
+    emit_u32(c, cc, 4043309087) // cmp x0, #0
+    emit_u32(c, cc, 1409286250) // b.ge +12
+    emit_u32(c, cc, 3405775840) // neg x0, x0
+    emit_u32(c, cc, 3531604012) // mov x12, #1
+    emit_u32(c, cc, 2596997129) // udiv x9, x0, x11
+    emit_u32(c, cc, 2601222442) // msub x10, x9, x11, x0
+    emit_u32(c, cc, 285262154)  // add w10, w10, #'0'
+    emit_u32(c, cc, 3506439201) // sub x1, x1, #1
+    emit_u32(c, cc, 956301354)  // strb w10, [x1]
+    emit_u32(c, cc, 2432697410) // add x2, x2, #1
+    emit_u32(c, cc, 2852717536) // mov x0, x9
+    emit_u32(c, cc, 3053453088) // cbnz x0, -28
+    emit_u32(c, cc, 3019899052) // cbz x12, +20
+    emit_u32(c, cc, 1384121773) // mov w13, #'-'
+    emit_u32(c, cc, 3506439201) // sub x1, x1, #1
+    emit_u32(c, cc, 956301357)  // strb w13, [x1]
+    emit_u32(c, cc, 2432697410) // add x2, x2, #1
+    emit_u32(c, cc, 3531604000) // mov x0, #1 (stdout)
+    emit_u32(c, cc, 3531604112) // movz x16, #4 (SYS_write low)
+    emit_u32(c, cc, 4070588432) // movk x16, #0x200, lsl #16 (BSD class -> 0x2000004)
+    emit_u32(c, cc, 3556773889) // svc #0x80
+    emit_u32(c, cc, 2432730111) // add sp, sp, #32
+    emit_u32(c, cc, 2831252477) // ldp x29, x30, [sp], #16
+    emit_u32(c, cc, 3596551104) // ret
 }
 
 fn find_slot(names: SVec, target: str) -> int {
@@ -220,7 +253,7 @@ if dn < 3 or substr(data, 0, 3) != "TIB" {
     exit(1)
 }
 
-// Pass 0: parse top-level .tib IR instructions
+// Parse all .tib IR instructions (main body + functions)
 let ir_op = vec_new()
 let ir_d = vec_new()
 let ir_a = vec_new()
@@ -249,7 +282,6 @@ while i < dn {
         let a = parse_signed_int(substr(line, p2 + 1, p3 - (p2 + 1)))
         let b = parse_signed_int(substr(line, p3 + 1, p4 - (p3 + 1)))
         let s = substr(line, p4 + 1, len(line) - (p4 + 1))
-        if op == 27 or op == 22 { break }
         vec_push(ir_op, op)
         vec_push(ir_d, d)
         vec_push(ir_a, a)
@@ -259,29 +291,35 @@ while i < dn {
     }
 }
 
-// Collect string literals into rodata appended after __text
 let rodata = new_buf(4096)
 let mut roc = new_cnt()
 let reg_is_str = new_buf(256)
 let reg_str_off = new_buf(256)
 let reg_str_len = new_buf(256)
 let mut ro_base_off = 4096
+let mut print_int_pos = 0
 
-// Two-pass ARM64 emit so forward/backward LABEL/JMP/JZ and ADR offsets resolve cleanly
 let lbl_pos = new_buf(512)
-let mut code = new_buf(8192)
+let func_names = svec_new()
+let func_pos = new_buf(128)
+let mut func_cnt = 0
+
+let mut code = new_buf(12288)
 let mut cc = new_cnt()
 let mut last_reg = 0
 let mut pass = 0
 while pass < 2 {
-    code = new_buf(8192)
+    code = new_buf(12288)
     cc = new_cnt()
-    let var_names = svec_new()
+    let mut var_names = svec_new()
     if pass == 0 {
         roc = new_cnt()
+        func_cnt = 0
     }
+    let mut in_func = false
+    let mut arg_regs = vec_new()
     last_reg = 0
-    arm_sub_sp(code, cc, 256) // reserve 32 local variable slots on stack
+    arm_sub_sp(code, cc, 256) // main local frame (32 slots)
     let mut k = 0
     while k < ir_cnt {
         let op = vec_get(ir_op, k)
@@ -289,7 +327,68 @@ while pass < 2 {
         let a = vec_get(ir_a, k)
         let b = vec_get(ir_b, k)
         let s = svec_get(ir_s, k)
-        if op == 1 or op == 3 {
+        if op == 27 {
+            // HALT: exit cleanly from main
+            if last_reg != 0 { arm_mov_reg(code, cc, 0, last_reg) }
+            else { arm_mov_reg(code, cc, 0, 0) }
+            arm_movz(code, cc, 16, 1)
+            arm_movk16(code, cc, 16, 512)
+            emit_u32(code, cc, 3556773889) // svc #0x80 (SYS_exit)
+        } else if op == 22 {
+            // FUNC <name>
+            in_func = true
+            var_names = svec_new()
+            let fidx = find_slot(func_names, s)
+            if fidx < 0 {
+                svec_push(func_names, s)
+                vec_set(func_pos, func_cnt, vec_get(cc, 0))
+                func_cnt += 1
+            } else {
+                vec_set(func_pos, fidx, vec_get(cc, 0))
+            }
+            emit_u32(code, cc, 2847898621) // stp x29, x30, [sp, #-16]!
+            arm_sub_sp(code, cc, 256)
+        } else if op == 23 {
+            // ENDFUNC
+            arm_add_sp(code, cc, 256)
+            emit_u32(code, cc, 2831252477) // ldp x29, x30, [sp], #16
+            emit_u32(code, cc, 3596551104) // ret
+            in_func = false
+        } else if op == 24 {
+            // PARAM idx=a, name=s -> store incoming x<a> into local slot
+            let mut sl = find_slot(var_names, s)
+            if sl < 0 { sl = svec_len(var_names) svec_push(var_names, s) }
+            arm_str_sp(code, cc, a % 8, sl)
+        } else if op == 25 {
+            // ARG reg=a
+            vec_push(arg_regs, a % 15)
+        } else if op == 26 {
+            // CALL dst=d, argc=a, name=s
+            let argc = vec_len(arg_regs)
+            let mut ai = 0
+            while ai < argc and ai < 8 {
+                let ar = vec_get(arg_regs, ai)
+                if ar != ai { arm_mov_reg(code, cc, ai, ar) }
+                ai += 1
+            }
+            arg_regs = vec_new()
+            let mut delta = 0
+            if pass == 1 {
+                let fidx = find_slot(func_names, s)
+                if fidx >= 0 { delta = vec_get(func_pos, fidx) - vec_get(cc, 0) }
+            }
+            arm_bl_delta(code, cc, delta)
+            if d % 15 != 0 { arm_mov_reg(code, cc, d % 15, 0) }
+            last_reg = d % 15
+        } else if op == 12 {
+            // RET reg=a
+            if a >= 0 and a % 15 != 0 { arm_mov_reg(code, cc, 0, a % 15) }
+            if in_func {
+                arm_add_sp(code, cc, 256)
+                emit_u32(code, cc, 2831252477) // ldp x29, x30, [sp], #16
+                emit_u32(code, cc, 3596551104) // ret
+            }
+        } else if op == 1 or op == 3 {
             arm_movz(code, cc, d % 15, ((a % 65536) + 65536) % 65536)
             if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
             last_reg = d % 15
@@ -336,42 +435,48 @@ while pass < 2 {
             if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
                 let soff = vec_get(reg_str_off, a)
                 let slen = vec_get(reg_str_len, a)
-                // Save x0 (exit accumulator) in x15, emit BSD SYS_write(1, msg, len)
                 arm_mov_reg(code, cc, 15, 0)
                 arm_movz(code, cc, 0, 1)
                 let delta = (ro_base_off + soff) - vec_get(cc, 0)
                 arm_adr_x1(code, cc, delta)
                 arm_movz(code, cc, 2, slen)
-                arm_movz(code, cc, 16, 4)     // SYS_write low (0x0004)
-                arm_movk16(code, cc, 16, 512) // BSD class (0x0200 -> 0x2000004)
-                emit_u32(code, cc, 3556773889) // svc #0x80
+                arm_movz(code, cc, 16, 4)
+                arm_movk16(code, cc, 16, 512)
+                emit_u32(code, cc, 3556773889) // svc #0x80 (SYS_write)
                 arm_mov_reg(code, cc, 0, 15)
             } else {
-                last_reg = a % 15
+                // Save x<a%15> into x15, print signed decimal via BSD SYS_write, keep exit code
+                arm_mov_reg(code, cc, 15, a % 15)
+                if a % 15 != 0 { arm_mov_reg(code, cc, 0, a % 15) }
+                let mut delta = 0
+                if pass == 1 { delta = print_int_pos - vec_get(cc, 0) }
+                arm_bl_delta(code, cc, delta)
+                arm_mov_reg(code, cc, 0, 15)
+                last_reg = 0
             }
         } else if op == 13 {
             arm_cmp_reg(code, cc, a % 15, b % 15)
-            arm_cset_reg(code, cc, d % 15, 2594117600) // eq
+            arm_cset_reg(code, cc, d % 15, 2594117600)
             last_reg = d % 15
         } else if op == 14 {
             arm_cmp_reg(code, cc, a % 15, b % 15)
-            arm_cset_reg(code, cc, d % 15, 2594113504) // ne
+            arm_cset_reg(code, cc, d % 15, 2594113504)
             last_reg = d % 15
         } else if op == 15 {
             arm_cmp_reg(code, cc, a % 15, b % 15)
-            arm_cset_reg(code, cc, d % 15, 2594154464) // lt
+            arm_cset_reg(code, cc, d % 15, 2594154464)
             last_reg = d % 15
         } else if op == 16 {
             arm_cmp_reg(code, cc, a % 15, b % 15)
-            arm_cset_reg(code, cc, d % 15, 2594162656) // le
+            arm_cset_reg(code, cc, d % 15, 2594162656)
             last_reg = d % 15
         } else if op == 17 {
             arm_cmp_reg(code, cc, a % 15, b % 15)
-            arm_cset_reg(code, cc, d % 15, 2594166752) // gt
+            arm_cset_reg(code, cc, d % 15, 2594166752)
             last_reg = d % 15
         } else if op == 18 {
             arm_cmp_reg(code, cc, a % 15, b % 15)
-            arm_cset_reg(code, cc, d % 15, 2594158560) // ge
+            arm_cset_reg(code, cc, d % 15, 2594158560)
             last_reg = d % 15
         } else if op == 19 {
             if a >= 0 and a < 512 { vec_set(lbl_pos, a, vec_get(cc, 0)) }
@@ -390,22 +495,18 @@ while pass < 2 {
         }
         k += 1
     }
+    // Emit fallback SYS_exit (if input lacked HALT) + signed print_int subroutine
+    if last_reg != 0 { arm_mov_reg(code, cc, 0, last_reg) }
+    arm_movz(code, cc, 16, 1)
+    arm_movk16(code, cc, 16, 512)
+    emit_u32(code, cc, 3556773889) // svc #0x80
+    print_int_pos = vec_get(cc, 0)
+    macho_emit_print_int_sub(code, cc)
     if pass == 0 {
-        // Reserve room for epilogue (4 instrs = 16 bytes) before rodata
-        ro_base_off = vec_get(cc, 0) + 16
+        ro_base_off = vec_get(cc, 0)
     }
     pass += 1
 }
-
-if last_reg != 0 {
-    arm_mov_reg(code, cc, 0, last_reg)
-} else {
-    arm_mov_reg(code, cc, 0, 0)
-}
-// macOS BSD SYS_exit (0x2000001) via svc #0x80
-arm_movz(code, cc, 16, 1)
-arm_movk16(code, cc, 16, 512)
-emit_u32(code, cc, 3556773889) // svc #0x80 (0xD4001001)
 
 let code_sz = vec_get(cc, 0)
 let ro_sz = vec_get(roc, 0)
