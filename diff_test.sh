@@ -826,7 +826,11 @@ if [ "$s5_rc" -ne 0 ]; then
     echo "FAIL: ti_step5_suite_elf exited $s5_rc (stdout: '$s5_out')"
     exit 1
 fi
-printf '%s\n' "$s5_out" | tr '\n' ' ' | grep -q "1 4 1 3 5 19 69 1 2 -1 1"
+s5_flat="$(printf '%s\n' "$s5_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s5_flat" | grep -q -- "1 4 1 3 5 19 69 1 2 -1 1"; then
+    echo "FAIL: ti_step5_suite_elf mismatch (expected '1 4 1 3 5 19 69 1 2 -1 1', got '$s5_flat')"
+    exit 1
+fi
 echo "  PASS (std_sort, std_matrix, std_semver)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
