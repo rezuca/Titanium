@@ -1,0 +1,47 @@
+// std_pack.ti — Freestanding arithmetic nibble/byte/u16/u32 packing helpers (zero libc, IR-safe)
+
+fn pk_byte_lo(v: int) -> int {
+    let mut r = v % 256
+    if r < 0 { r = r + 256 }
+    return r
+}
+
+fn pk_byte_hi(v: int) -> int {
+    let mut r = (v / 256) % 256
+    if r < 0 { r = r + 256 }
+    return r
+}
+
+fn pk_u16(hi: int, lo: int) -> int {
+    return (pk_byte_lo(hi) * 256) + pk_byte_lo(lo)
+}
+
+fn pk_nibble_lo(b: int) -> int {
+    let mut r = b % 16
+    if r < 0 { r = r + 16 }
+    return r
+}
+
+fn pk_nibble_hi(b: int) -> int {
+    let mut r = (b / 16) % 16
+    if r < 0 { r = r + 16 }
+    return r
+}
+
+fn pk_byte_nibbles(hi: int, lo: int) -> int {
+    return (pk_nibble_lo(hi) * 16) + pk_nibble_lo(lo)
+}
+
+fn pk_u32_bytes(b3: int, b2: int, b1: int, b0: int) -> int {
+    let hi = pk_u16(b3, b2)
+    let lo = pk_u16(b1, b0)
+    return (hi * 65536) + lo
+}
+
+fn pk_u32_byte(v: int, idx: int) -> int {
+    if idx == 0 { return pk_byte_lo(v) }
+    if idx == 1 { return pk_byte_lo(v / 256) }
+    if idx == 2 { return pk_byte_lo(v / 65536) }
+    if idx == 3 { return pk_byte_lo(v / 16777216) }
+    return 0
+}

@@ -131,3 +131,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_midi.ti`: MIDI note class/octave, black-key check, transpose, velocity-to-percent, and BPM step durations.
 - `std_canvas.ti`: integer viewport alignment, aspect-ratio fit (`fit_w`/`fit_h`), scaling, and pixel stride offsets.
 - `std_prob.ti`: exact integer factorial, permutations, combinations, triangular/Fibonacci numbers, derangements, and odds.
+- `std_wave.ti`: integer square, pulse/PWM, sawtooth, and triangle waveform generators with phase wrap and mix.
+- `std_roman.ti`: Roman numeral symbol value, subtractive-pair rules, and buffer parser.
+- `std_pack.ti`: arithmetic nibble, byte, `u16`, and `u32` pack/unpack helpers.

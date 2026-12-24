@@ -1,0 +1,56 @@
+// std_wave.ti — Freestanding integer waveform and synth helpers (zero libc, IR-safe)
+
+fn wv_phase_wrap(phase: int, period: int) -> int {
+    let mut r = 0
+    if period <= 0 { return 0 }
+    r = phase % period
+    if r < 0 { r = r + period }
+    return r
+}
+
+fn wv_square(phase: int, period: int, amp: int) -> int {
+    let mut p = 0
+    if period <= 0 { return 0 }
+    p = wv_phase_wrap(phase, period)
+    if (p * 2) < period { return amp }
+    return 0 - amp
+}
+
+fn wv_pulse(phase: int, period: int, duty_pct: int, amp: int) -> int {
+    let mut p = 0
+    let mut d = duty_pct
+    if period <= 0 { return 0 }
+    if d < 0 { d = 0 }
+    if d > 100 { d = 100 }
+    p = wv_phase_wrap(phase, period)
+    if (p * 100) < (period * d) { return amp }
+    return 0 - amp
+}
+
+fn wv_saw(phase: int, period: int, amp: int) -> int {
+    let mut p = 0
+    if period <= 0 { return 0 }
+    p = wv_phase_wrap(phase, period)
+    return ((p * 2 * amp) / period) - amp
+}
+
+fn wv_tri(phase: int, period: int, amp: int) -> int {
+    let mut p = 0
+    let mut half = 0
+    if period <= 0 { return 0 }
+    p = wv_phase_wrap(phase, period)
+    half = period / 2
+    if half <= 0 { return 0 }
+    if p < half {
+        return ((p * 2 * amp) / half) - amp
+    }
+    return amp - (((p - half) * 2 * amp) / half)
+}
+
+fn wv_mix2(a: int, b: int) -> int {
+    return (a + b) / 2
+}
+
+fn wv_amp_pct(sample: int, pct: int) -> int {
+    return (sample * pct) / 100
+}

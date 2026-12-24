@@ -1459,4 +1459,52 @@ if ! printf '%s\n' "$s19_flat" | grep -q -- "4 1 1 500 125 300 800 450 3220 720 
 fi
 echo "  PASS (std_midi, std_canvas, std_prob)"
 
+# Smoke test for std_wave.ti, std_roman.ti, std_pack.ti
+cat std_os.ti std_wave.ti std_roman.ti std_pack.ti > "$T/ti_step20_suite.ti"
+cat >> "$T/ti_step20_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let r1 = os_arena_alloc(a, 16)
+let w0 = mem_write8(r1 + 0, 77)
+let w1 = mem_write8(r1 + 1, 67)
+let w2 = mem_write8(r1 + 2, 77)
+let w3 = mem_write8(r1 + 3, 88)
+let w4 = mem_write8(r1 + 4, 67)
+let w5 = mem_write8(r1 + 5, 73)
+let w6 = mem_write8(r1 + 6, 86)
+let r2 = os_arena_alloc(a, 16)
+let x0 = mem_write8(r2 + 0, 88)
+let x1 = mem_write8(r2 + 1, 76)
+let x2 = mem_write8(r2 + 2, 73)
+let x3 = mem_write8(r2 + 3, 73)
+print(wv_square(2, 10, 100))
+print(wv_square(7, 10, 100))
+print(wv_saw(5, 10, 100))
+print(wv_tri(5, 10, 100))
+print(rm_parse_buf(r1, 7))
+print(rm_parse_buf(r2, 4))
+print(pk_u16(18, 52))
+print(pk_byte_hi(4660))
+print(pk_byte_lo(4660))
+print(pk_byte_nibbles(10, 5))
+print(pk_nibble_hi(165))
+print(pk_nibble_lo(165))
+print(pk_u32_bytes(1, 2, 3, 4))
+print(pk_u32_byte(16909060, 2))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step20_suite.ti" -o "$T/ti_step20_suite_elf"
+set +e
+s20_out="$("$T/ti_step20_suite_elf")"
+s20_rc=$?
+set -e
+if [ "$s20_rc" -ne 0 ]; then
+    echo "FAIL: ti_step20_suite_elf exited $s20_rc (stdout: '$s20_out')"
+    exit 1
+fi
+s20_flat="$(printf '%s\n' "$s20_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s20_flat" | grep -q -- "100 -100 0 100 1994 42 4660 18 52 165 10 5 16909060 2"; then
+    echo "FAIL: ti_step20_suite_elf mismatch (expected '100 -100 0 100 1994 42 4660 18 52 165 10 5 16909060 2', got '$s20_flat')"
+    exit 1
+fi
+echo "  PASS (std_wave, std_roman, std_pack)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

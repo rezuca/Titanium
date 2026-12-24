@@ -1,0 +1,44 @@
+// std_roman.ti — Freestanding Roman numeral parsing and validation helpers (zero libc, IR-safe)
+
+fn rm_char_val(c: int) -> int {
+    if c == 73 or c == 105 { return 1 }
+    if c == 86 or c == 118 { return 5 }
+    if c == 88 or c == 120 { return 10 }
+    if c == 76 or c == 108 { return 50 }
+    if c == 67 or c == 99 { return 100 }
+    if c == 68 or c == 100 { return 500 }
+    if c == 77 or c == 109 { return 1000 }
+    return 0
+}
+
+fn rm_is_valid_char(c: int) -> int {
+    if rm_char_val(c) > 0 { return 1 }
+    return 0
+}
+
+fn rm_is_subtractive(a: int, b: int) -> int {
+    if a > 0 and b > a { return 1 }
+    return 0
+}
+
+fn rm_parse_pair(cur: int, next_val: int) -> int {
+    if cur < next_val { return 0 - cur }
+    return cur
+}
+
+fn rm_parse_buf(ptr: int, len: int) -> int {
+    let mut total = 0
+    let mut i = 0
+    while i < len {
+        let ch = mem_read8(ptr + i)
+        let cur = rm_char_val(ch)
+        let mut nxt = 0
+        if (i + 1) < len {
+            let nch = mem_read8(ptr + i + 1)
+            nxt = rm_char_val(nch)
+        }
+        total = total + rm_parse_pair(cur, nxt)
+        i = i + 1
+    }
+    return total
+}
