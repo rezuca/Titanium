@@ -134,21 +134,21 @@ fn a64_hw_reg(p: int) -> int {
 
 fn a64_load_vreg_x0(c: Vec, cc: Vec, r: int, reg_map: Vec) {
     let mut p = -1
-    if r >= 0 and r < 256 { p = vec_get(reg_map, r) }
+    if r >= 0 and r < 1024 { p = vec_get(reg_map, r) }
     if p >= 0 { a64_mov_reg(c, cc, 0, a64_hw_reg(p)) }
     else { a64_load_x0(c, cc, reg_slot(r)) }
 }
 
 fn a64_load_vreg_x1(c: Vec, cc: Vec, r: int, reg_map: Vec) {
     let mut p = -1
-    if r >= 0 and r < 256 { p = vec_get(reg_map, r) }
+    if r >= 0 and r < 1024 { p = vec_get(reg_map, r) }
     if p >= 0 { a64_mov_reg(c, cc, 1, a64_hw_reg(p)) }
     else { a64_load_x1(c, cc, reg_slot(r)) }
 }
 
 fn a64_store_vreg_x0(c: Vec, cc: Vec, r: int, reg_map: Vec) {
     let mut p = -1
-    if r >= 0 and r < 256 { p = vec_get(reg_map, r) }
+    if r >= 0 and r < 1024 { p = vec_get(reg_map, r) }
     if p >= 0 { a64_mov_reg(c, cc, a64_hw_reg(p), 0) }
     else { a64_store_x0(c, cc, reg_slot(r)) }
 }
@@ -158,12 +158,12 @@ fn a64_prologue(c: Vec, cc: Vec) {
     emit_u32(c, cc, 2847888371) // 0xa9bf53f3: stp x19, x20, [sp, #-16]!
     emit_u32(c, cc, 2847890421) // 0xa9bf5bf5: stp x21, x22, [sp, #-16]!
     emit_u32(c, cc, 4162785271) // 0xf81f0ff7: str x23, [sp, #-16]!
-    emit_u32(c, cc, 3509060607) // sub sp, sp, #2560
+    emit_u32(c, cc, 3510636543) // sub sp, sp, #12288
     emit_u32(c, cc, 2432697341) // 0x910003fd: mov x29, sp
 }
 
 fn a64_epilogue_ret(c: Vec, cc: Vec) {
-    emit_u32(c, cc, 2435318719) // add sp, x29, #2560
+    emit_u32(c, cc, 2436894655) // add sp, x29, #12288
     emit_u32(c, cc, 4165011447) // 0xf84107f7: ldr x23, [sp], #16
     emit_u32(c, cc, 2831244277) // 0xa8c15bf5: ldp x21, x22, [sp], #16
     emit_u32(c, cc, 2831242227) // 0xa8c153f3: ldp x19, x20, [sp], #16
@@ -174,10 +174,10 @@ fn a64_epilogue_ret(c: Vec, cc: Vec) {
 // Poletto-Sarkar linear-scan register allocator over [start_i, end_i)
 // Assigns up to 5 callee-saved HW regs (0..4); spills overflow to -1.
 fn linear_scan_alloc(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, start_i: int, end_i: int, reg_map: Vec) {
-    let iv_start = new_buf(256)
-    let iv_end = new_buf(256)
+    let iv_start = new_buf(1024)
+    let iv_end = new_buf(1024)
     let mut k = 0
-    while k < 256 {
+    while k < 1024 {
         vec_set(iv_start, k, -1)
         vec_set(iv_end, k, -1)
         vec_set(reg_map, k, -1)
@@ -199,14 +199,14 @@ fn linear_scan_alloc(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, start_i: int
         if op == 28 or op == 29 { has_def = true; has_a = true; has_b = true }
         if op == 5 or op == 11 or op == 12 or op == 21 or op == 25 or op == 30 { has_a = true }
 
-        if has_def and d >= 0 and d < 256 {
+        if has_def and d >= 0 and d < 1024 {
             if vec_get(iv_start, d) == -1 { vec_set(iv_start, d, i) }
             if i > vec_get(iv_end, d) { vec_set(iv_end, d, i) }
         }
-        if has_a and a >= 0 and a < 256 {
+        if has_a and a >= 0 and a < 1024 {
             if vec_get(iv_start, a) != -1 and i > vec_get(iv_end, a) { vec_set(iv_end, a, i) }
         }
-        if has_b and b >= 0 and b < 256 {
+        if has_b and b >= 0 and b < 1024 {
             if vec_get(iv_start, b) != -1 and i > vec_get(iv_end, b) { vec_set(iv_end, b, i) }
         }
         i += 1
@@ -222,7 +222,7 @@ fn linear_scan_alloc(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, start_i: int
             while hp < bj {
                 if vec_get(ir_op, hp) == 19 and vec_get(ir_a, hp) == tid {
                     let mut vr = 0
-                    while vr < 256 {
+                    while vr < 1024 {
                         let vs = vec_get(iv_start, vr)
                         let ve = vec_get(iv_end, vr)
                         if vs != -1 and vs < hp and ve >= hp and ve < bj {
@@ -253,7 +253,7 @@ fn linear_scan_alloc(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, start_i: int
             p += 1
         }
         let mut r = 0
-        while r < 256 {
+        while r < 1024 {
             if vec_get(iv_start, r) == pos and vec_get(reg_map, r) == -1 {
                 let rend = vec_get(iv_end, r)
                 let mut free_p = -1
@@ -471,7 +471,7 @@ fn reg_slot(r: int) -> int {
 }
 
 fn var_slot(s: int) -> int {
-    return 256 + s
+    return 1024 + s
 }
 
 fn compile_ir_pass(
@@ -481,17 +481,17 @@ fn compile_ir_pass(
     lbl_pos: Vec, fn_names: SVec, fn_pos: Vec, fn_cnt: Vec,
     print_int_pos: int
 ) -> int {
-    let mut var_names = new_sbuf(64)
+    let mut var_names = new_sbuf(256)
     let mut var_cnt = new_cnt()
-    let reg_is_str = new_buf(256)
-    let reg_str_off = new_buf(256)
-    let reg_str_len = new_buf(256)
+    let reg_is_str = new_buf(1024)
+    let reg_str_off = new_buf(1024)
+    let reg_str_len = new_buf(1024)
     let arg_regs = new_buf(16)
     let mut arg_cnt = 0
     let mut cur_param_idx = 0
     let mut in_func = false
     let mut cached_r = -1
-    let reg_map = new_buf(256)
+    let reg_map = new_buf(1024)
     let mut top_end = ir_cnt
     let mut ts = 0
     while ts < ir_cnt {
@@ -514,14 +514,14 @@ fn compile_ir_pass(
             a64_imm_x0(c, cc, a)
             a64_store_vreg_x0(c, cc, d, reg_map)
             cached_r = d
-            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+            if d >= 0 and d < 1024 { vec_set(reg_is_str, d, 0) }
         } else if op == 2 {
             let soff = buf_len(roc)
             emit_str_bytes(rodata, roc, s)
             emit_u8(rodata, roc, 10)
             emit_u8(rodata, roc, 0)
             let slen = len(s) + 1
-            if d >= 0 and d < 256 {
+            if d >= 0 and d < 1024 {
                 vec_set(reg_is_str, d, 1)
                 vec_set(reg_str_off, d, soff)
                 vec_set(reg_str_len, d, slen)
@@ -531,7 +531,7 @@ fn compile_ir_pass(
             a64_load_x0(c, cc, var_slot(slot))
             a64_store_vreg_x0(c, cc, d, reg_map)
             cached_r = d
-            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+            if d >= 0 and d < 1024 { vec_set(reg_is_str, d, 0) }
         } else if op == 5 {
             let slot = find_or_add_var(var_names, var_cnt, s)
             if cached_r != a { a64_load_vreg_x0(c, cc, a, reg_map) }
@@ -570,7 +570,7 @@ fn compile_ir_pass(
             a64_store_vreg_x0(c, cc, d, reg_map)
         } else if op == 11 {
             cached_r = -1
-            if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
+            if a >= 0 and a < 1024 and vec_get(reg_is_str, a) == 1 {
                 let soff = vec_get(reg_str_off, a)
                 let slen = vec_get(reg_str_len, a)
                 emit_u32(c, cc, 3531604000) // movz x0, #1 (stdout)
@@ -636,7 +636,7 @@ fn compile_ir_pass(
             linear_scan_alloc(ir_op, ir_dst, ir_a, ir_b, i + 1, f_end, reg_map)
             cached_r = -1
             in_func = true
-            var_names = new_sbuf(64)
+            var_names = new_sbuf(256)
             var_cnt = new_cnt()
             cur_param_idx = 0
             let fc = vec_get(fn_cnt, 0)
@@ -729,7 +729,7 @@ fn compile_ir_pass(
                 emit_u32(c, cc, a64_make_bl(delta))
             }
             a64_store_vreg_x0(c, cc, d, reg_map)
-            if d >= 0 and d < 256 { vec_set(reg_is_str, d, 0) }
+            if d >= 0 and d < 1024 { vec_set(reg_is_str, d, 0) }
         } else if op == 27 {
             cached_r = -1
             a64_exit0(c, cc)
