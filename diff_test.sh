@@ -553,4 +553,44 @@ fi
 printf '%s\n' "$sl_out" | tr '\n' ' ' | grep -q "1 2 233 4 42 1 1"
 echo "  PASS (std_utf8, std_json, std_toml, std_crypto)"
 
+# Smoke test for std_path.ti, std_time.ti, std_regex.ti
+cat std_os.ti std_path.ti std_time.ti std_regex.ti > "$T/ti_step1_suite.ti"
+cat >> "$T/ti_step1_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let p = os_arena_alloc(a, 16)
+let _p0 = mem_write8(p, 47)
+let _p1 = mem_write8(p + 1, 97)
+let _p2 = mem_write8(p + 2, 47)
+let _p3 = mem_write8(p + 3, 98)
+let _p4 = mem_write8(p + 4, 46)
+let _p5 = mem_write8(p + 5, 116)
+let _p6 = mem_write8(p + 6, 105)
+print(path_is_abs(p, 7))
+print(path_segment_count(p, 7))
+print(path_base_start(p, 7))
+print(path_ext_pos(p, 7))
+print(time_is_leap(2024))
+print(time_days_in_month(2024, 2))
+print(time_days_from_civil(1970, 1, 1))
+print(time_weekday_from_days(0))
+let pat = os_arena_alloc(a, 8)
+let _g0 = mem_write8(pat, 42)
+let _g1 = mem_write8(pat + 1, 46)
+let _g2 = mem_write8(pat + 2, 116)
+let _g3 = mem_write8(pat + 3, 105)
+print(glob_match(pat, 4, p, 7))
+print(pat_has_wildcard(pat, 4))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step1_suite.ti" -o "$T/ti_step1_suite_elf"
+set +e
+s1_out="$("$T/ti_step1_suite_elf")"
+s1_rc=$?
+set -e
+if [ "$s1_rc" -ne 0 ]; then
+    echo "FAIL: ti_step1_suite_elf exited $s1_rc (stdout: '$s1_out')"
+    exit 1
+fi
+printf '%s\n' "$s1_out" | tr '\n' ' ' | grep -q "1 2 3 4 1 29 0 4 1 1"
+echo "  PASS (std_path, std_time, std_regex)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

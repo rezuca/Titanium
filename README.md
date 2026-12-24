@@ -103,3 +103,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_json.ti`: JSON whitespace, string/number scanning, boolean/null matching, bracket/brace pairing.
 - `std_toml.ti`: TOML comment/section/key-value scanning, boolean and integer parsing.
 - `std_crypto.ti`: FNV-1a 32, SDBM, CRC-32 IEEE, Adler-32, constant-time compare/select, XOR buffer, wipe.
+- `std_path.ti`: POSIX path manipulation (abs check, trim, basename/dirname/ext, segment count, join).
+- `std_time.ti`: Gregorian calendar math (leap years, validation, Howard Hinnant days-from-civil, weekday, Unix seconds).
+- `std_regex.ti`: glob pattern matcher (`*`, `?`, `[abc]`, `[a-z]`, negation) and literal search/count.

@@ -1,0 +1,135 @@
+// std_regex.ti — Freestanding glob & literal pattern matcher (zero libc)
+
+fn glob_match_class(pat: int, pn: int, pi: int, ch: int) -> int {
+    // pi points right after '['
+    let mut i = pi
+    let mut neg = 0
+    if i < pn and mem_read8(pat + i) == 33 {
+        neg = 1
+        i = i + 1
+    }
+    let mut matched = 0
+    while i < pn and mem_read8(pat + i) != 93 {
+        let c0 = mem_read8(pat + i)
+        if i + 2 < pn and mem_read8(pat + i + 1) == 45 and mem_read8(pat + i + 2) != 93 {
+            let c1 = mem_read8(pat + i + 2)
+            if ch >= c0 and ch <= c1 { matched = 1 }
+            i = i + 3
+        } else {
+            if ch == c0 { matched = 1 }
+            i = i + 1
+        }
+    }
+    if neg == 1 {
+        if matched == 0 { return 1 }
+        return 0
+    }
+    return matched
+}
+
+fn glob_class_end(pat: int, pn: int, pi: int) -> int {
+    let mut i = pi
+    while i < pn and mem_read8(pat + i) != 93 {
+        i = i + 1
+    }
+    if i < pn { return i + 1 }
+    return pn
+}
+
+fn glob_match(pat: int, pn: int, txt: int, tn: int) -> int {
+    let mut pi = 0
+    let mut ti = 0
+    let mut star_pi = 0 - 1
+    let mut star_ti = 0
+    while ti < tn {
+        if pi < pn and mem_read8(pat + pi) == 42 {
+            star_pi = pi
+            star_ti = ti
+            pi = pi + 1
+        } else if pi < pn and mem_read8(pat + pi) == 63 {
+            pi = pi + 1
+            ti = ti + 1
+        } else if pi < pn and mem_read8(pat + pi) == 91 {
+            let ch = mem_read8(txt + ti)
+            if glob_match_class(pat, pn, pi + 1, ch) == 1 {
+                pi = glob_class_end(pat, pn, pi + 1)
+                ti = ti + 1
+            } else if star_pi >= 0 {
+                pi = star_pi + 1
+                star_ti = star_ti + 1
+                ti = star_ti
+            } else {
+                return 0
+            }
+        } else if pi < pn and mem_read8(pat + pi) == mem_read8(txt + ti) {
+            pi = pi + 1
+            ti = ti + 1
+        } else if star_pi >= 0 {
+            pi = star_pi + 1
+            star_ti = star_ti + 1
+            ti = star_ti
+        } else {
+            return 0
+        }
+    }
+    while pi < pn and mem_read8(pat + pi) == 42 {
+        pi = pi + 1
+    }
+    if pi == pn { return 1 }
+    return 0
+}
+
+fn pat_find_lit(hay: int, hn: int, ned: int, nn: int) -> int {
+    if nn <= 0 { return 0 }
+    if nn > hn { return 0 - 1 }
+    let limit = hn - nn
+    let mut i = 0
+    while i <= limit {
+        let mut j = 0
+        let mut ok = 1
+        while j < nn {
+            if mem_read8(hay + i + j) != mem_read8(ned + j) {
+                ok = 0
+                break
+            }
+            j = j + 1
+        }
+        if ok == 1 { return i }
+        i = i + 1
+    }
+    return 0 - 1
+}
+
+fn pat_count_lit(hay: int, hn: int, ned: int, nn: int) -> int {
+    if nn <= 0 or nn > hn { return 0 }
+    let mut cnt = 0
+    let mut pos = 0
+    while pos + nn <= hn {
+        let mut j = 0
+        let mut ok = 1
+        while j < nn {
+            if mem_read8(hay + pos + j) != mem_read8(ned + j) {
+                ok = 0
+                break
+            }
+            j = j + 1
+        }
+        if ok == 1 {
+            cnt = cnt + 1
+            pos = pos + nn
+        } else {
+            pos = pos + 1
+        }
+    }
+    return cnt
+}
+
+fn pat_has_wildcard(pat: int, pn: int) -> int {
+    let mut i = 0
+    while i < pn {
+        let c = mem_read8(pat + i)
+        if c == 42 or c == 63 or c == 91 { return 1 }
+        i = i + 1
+    }
+    return 0
+}

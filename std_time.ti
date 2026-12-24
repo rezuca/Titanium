@@ -1,0 +1,78 @@
+// std_time.ti — Freestanding Gregorian calendar & Unix duration helpers (zero libc)
+
+fn time_is_leap(year: int) -> int {
+    if (year % 4) != 0 { return 0 }
+    if (year % 100) != 0 { return 1 }
+    if (year % 400) == 0 { return 1 }
+    return 0
+}
+
+fn time_days_in_year(year: int) -> int {
+    if time_is_leap(year) == 1 { return 366 }
+    return 365
+}
+
+fn time_days_in_month(year: int, month: int) -> int {
+    if month == 1 or month == 3 or month == 5 or month == 7 or month == 8 or month == 10 or month == 12 { return 31 }
+    if month == 4 or month == 6 or month == 9 or month == 11 { return 30 }
+    if month == 2 {
+        if time_is_leap(year) == 1 { return 29 }
+        return 28
+    }
+    return 0
+}
+
+fn time_is_valid_date(year: int, month: int, day: int) -> int {
+    if month < 1 or month > 12 { return 0 }
+    let dim = time_days_in_month(year, month)
+    if day < 1 or day > dim { return 0 }
+    return 1
+}
+
+// Howard Hinnant days-from-civil: returns days since 1970-01-01
+fn time_days_from_civil(year: int, month: int, day: int) -> int {
+    let mut y = year
+    if month <= 2 { y = y - 1 }
+    let mut era = 0
+    if y >= 0 { era = y / 400 }
+    else { era = (y - 399) / 400 }
+    let yoe = y - era * 400
+    let mut mp = month - 3
+    if month <= 2 { mp = month + 9 }
+    let doy = (153 * mp + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+// Returns weekday: 0=Sunday, 1=Monday, ..., 6=Saturday
+fn time_weekday_from_days(days: int) -> int {
+    let mut r = (days + 4) % 7
+    if r < 0 { r = r + 7 }
+    return r
+}
+
+fn time_to_unix_sec(year: int, month: int, day: int, hour: int, min_v: int, sec: int) -> int {
+    let d = time_days_from_civil(year, month, day)
+    return d * 86400 + hour * 3600 + min_v * 60 + sec
+}
+
+fn time_hms_to_sec(hour: int, min_v: int, sec: int) -> int {
+    return hour * 3600 + min_v * 60 + sec
+}
+
+fn time_sec_hour(sec_of_day: int) -> int {
+    return (sec_of_day / 3600) % 24
+}
+
+fn time_sec_min(sec_of_day: int) -> int {
+    return (sec_of_day / 60) % 60
+}
+
+fn time_sec_rem(sec_of_day: int) -> int {
+    return sec_of_day % 60
+}
+
+fn time_sec_diff_abs(a: int, b: int) -> int {
+    if a >= b { return a - b }
+    return b - a
+}

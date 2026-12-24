@@ -1,0 +1,118 @@
+// std_path.ti — Freestanding POSIX path manipulation helpers (zero libc)
+
+fn path_is_sep(b: int) -> int {
+    if b == 47 { return 1 }
+    return 0
+}
+
+fn path_is_abs(ptr: int, n: int) -> int {
+    if n <= 0 { return 0 }
+    if mem_read8(ptr) == 47 { return 1 }
+    return 0
+}
+
+fn path_trim_trailing_slash(ptr: int, n: int) -> int {
+    let mut end_i = n
+    while end_i > 1 {
+        let b = mem_read8(ptr + end_i - 1)
+        if b != 47 { break }
+        end_i = end_i - 1
+    }
+    return end_i
+}
+
+fn path_base_start(ptr: int, n: int) -> int {
+    let end_i = path_trim_trailing_slash(ptr, n)
+    if end_i == 0 { return 0 }
+    if end_i == 1 and mem_read8(ptr) == 47 { return 0 }
+    let mut i = end_i - 1
+    while i >= 0 {
+        if mem_read8(ptr + i) == 47 { return i + 1 }
+        i = i - 1
+    }
+    return 0
+}
+
+fn path_dir_len(ptr: int, n: int) -> int {
+    let end_i = path_trim_trailing_slash(ptr, n)
+    if end_i == 0 { return 0 }
+    let mut i = end_i - 1
+    while i >= 0 {
+        if mem_read8(ptr + i) == 47 {
+            if i == 0 { return 1 }
+            return i
+        }
+        i = i - 1
+    }
+    return 0
+}
+
+fn path_ext_pos(ptr: int, n: int) -> int {
+    let end_i = path_trim_trailing_slash(ptr, n)
+    let bs = path_base_start(ptr, end_i)
+    let mut i = end_i - 1
+    while i > bs {
+        let b = mem_read8(ptr + i)
+        if b == 46 { return i }
+        i = i - 1
+    }
+    return 0 - 1
+}
+
+fn path_has_ext(ptr: int, n: int, ext_ptr: int, ext_n: int) -> int {
+    let dot = path_ext_pos(ptr, n)
+    if dot < 0 { return 0 }
+    let end_i = path_trim_trailing_slash(ptr, n)
+    let actual_n = end_i - (dot + 1)
+    if actual_n != ext_n { return 0 }
+    let mut i = 0
+    while i < ext_n {
+        if mem_read8(ptr + dot + 1 + i) != mem_read8(ext_ptr + i) { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn path_segment_count(ptr: int, n: int) -> int {
+    let mut i = 0
+    let mut cnt = 0
+    let mut in_seg = 0
+    while i < n {
+        let b = mem_read8(ptr + i)
+        if b == 47 {
+            in_seg = 0
+        } else if in_seg == 0 {
+            in_seg = 1
+            cnt = cnt + 1
+        }
+        i = i + 1
+    }
+    return cnt
+}
+
+fn path_join_buf(dst: int, a: int, an: int, b: int, bn: int) -> int {
+    let a_end = path_trim_trailing_slash(a, an)
+    let mut pos = 0
+    let mut i = 0
+    while i < a_end {
+        let ch = mem_read8(a + i)
+        let _wa = mem_write8(dst + pos, ch)
+        pos = pos + 1
+        i = i + 1
+    }
+    if pos > 0 and mem_read8(dst + pos - 1) != 47 {
+        let _ws = mem_write8(dst + pos, 47)
+        pos = pos + 1
+    }
+    let mut j = 0
+    while j < bn and mem_read8(b + j) == 47 {
+        j = j + 1
+    }
+    while j < bn {
+        let ch2 = mem_read8(b + j)
+        let _wb = mem_write8(dst + pos, ch2)
+        pos = pos + 1
+        j = j + 1
+    }
+    return pos
+}
