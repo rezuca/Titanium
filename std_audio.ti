@@ -1,0 +1,57 @@
+// std_audio.ti — Freestanding integer PCM audio frame, timing, and panning helpers (zero libc, IR-safe)
+
+fn aud_bytes_per_sample(bits: int) -> int {
+    if bits <= 0 { return 0 }
+    return bits / 8
+}
+
+fn aud_frame_bytes(channels: int, bits: int) -> int {
+    if channels <= 0 or bits <= 0 { return 0 }
+    return channels * (bits / 8)
+}
+
+fn aud_buf_bytes(frames: int, channels: int, bits: int) -> int {
+    if frames <= 0 { return 0 }
+    return frames * aud_frame_bytes(channels, bits)
+}
+
+fn aud_ms_to_frames(ms: int, sample_rate: int) -> int {
+    if ms <= 0 or sample_rate <= 0 { return 0 }
+    return (ms * sample_rate) / 1000
+}
+
+fn aud_frames_to_ms(frames: int, sample_rate: int) -> int {
+    if frames <= 0 or sample_rate <= 0 { return 0 }
+    return (frames * 1000) / sample_rate
+}
+
+fn aud_stereo_pan_l(sample: int, pan_pct: int) -> int {
+    let mut p = pan_pct
+    if p < 0 { p = 0 }
+    if p > 100 { p = 100 }
+    return (sample * (100 - p)) / 100
+}
+
+fn aud_stereo_pan_r(sample: int, pan_pct: int) -> int {
+    let mut p = pan_pct
+    if p < 0 { p = 0 }
+    if p > 100 { p = 100 }
+    return (sample * p) / 100
+}
+
+fn aud_mono_from_stereo(left: int, right: int) -> int {
+    return (left + right) / 2
+}
+
+fn aud_db_approx_pct(vol_pct: int) -> int {
+    let mut v = vol_pct
+    if v < 0 { v = 0 }
+    if v > 100 { v = 100 }
+    return (v * v) / 100
+}
+
+fn aud_clip_s16(sample: int) -> int {
+    if sample < -32768 { return -32768 }
+    if sample > 32767 { return 32767 }
+    return sample
+}

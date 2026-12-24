@@ -740,9 +740,9 @@ let _b1 = bs_set(bs, 3)
 let _b2 = bs_set(bs, 10)
 print(bs_get(bs, 3))
 print(bs_get(bs, 4))
-print(bs_span(bs, 32))
+print(bs_count(bs, 32))
 let _bt = bs_toggle(bs, 3)
-print(bs_span(bs, 32))
+print(bs_count(bs, 32))
 let v = os_vec_new(4)
 let _v0 = os_vec_push(v, 2)
 let _v1 = os_vec_push(v, 4)
@@ -1541,5 +1541,46 @@ if ! printf '%s\n' "$s21_flat" | grep -q -- "15 15 11 10 5 97 10 65 36 5 -3 200 
     exit 1
 fi
 echo "  PASS (std_bsearch, std_encode, std_bench)"
+
+# Smoke test for std_log.ti, std_ip6.ti, std_audio.ti
+cat std_os.ti std_log.ti std_ip6.ti std_audio.ti > "$T/ti_step22_suite.ti"
+cat >> "$T/ti_step22_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let tag = os_arena_alloc(a, 8)
+let t0 = mem_write8(tag + 0, 116)
+let t1 = mem_write8(tag + 1, 105)
+print(log_should_emit(3, 2))
+print(log_level_char(3))
+print(log_is_err_or_higher(4))
+print(log_tag_hash(tag, 2))
+print(ip6_is_link_local(65152))
+print(ip6_is_unique_local(64512))
+print(ip6_is_multicast(65282))
+print(ip6_is_global_unicast(8193))
+print(ip6_prefix_groups(64))
+print(ip6_group_hi(65152))
+print(ip6_group_lo(65152))
+print(aud_frame_bytes(2, 16))
+print(aud_buf_bytes(100, 2, 16))
+print(aud_ms_to_frames(10, 48000))
+print(aud_stereo_pan_l(1000, 75))
+print(aud_stereo_pan_r(1000, 75))
+print(aud_db_approx_pct(50))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step22_suite.ti" -o "$T/ti_step22_suite_elf"
+set +e
+s22_out="$("$T/ti_step22_suite_elf")"
+s22_rc=$?
+set -e
+if [ "$s22_rc" -ne 0 ]; then
+    echo "FAIL: ti_step22_suite_elf exited $s22_rc (stdout: '$s22_out')"
+    exit 1
+fi
+s22_flat="$(printf '%s\n' "$s22_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s22_flat" | grep -q -- "1 87 1 5863842 1 1 1 1 4 254 128 4 400 480 250 750 25"; then
+    echo "FAIL: ti_step22_suite_elf mismatch (expected '1 87 1 5863842 1 1 1 1 4 254 128 4 400 480 250 750 25', got '$s22_flat')"
+    exit 1
+fi
+echo "  PASS (std_log, std_ip6, std_audio)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

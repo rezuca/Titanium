@@ -166,3 +166,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_bsearch.ti`: overflow-safe binary/upper midpoint, range length, max steps, and interpolation search probe index.
 - `std_encode.ti`: Base36, Base62 digit/value conversion, encoded lengths, and ZigZag signed/unsigned codec.
 - `std_bench.ti`: integer ops/sec, us/ns per op, KB/s throughput, speedup percent, and delta percent helpers.
+- `std_log.ti`: structured log levels (`TRACE`..`FATAL`), emission filtering, rate-limit allow, and tag hashing.
+- `std_ip6.ti`: IPv6 hextet classification (link-local, unique-local, multicast, global unicast), prefix groups, and RFC 5952 zero-run helper.
+- `std_audio.ti`: integer PCM frame/buffer sizing, ms/frame conversion, stereo panning, mono fold, and s16 clip.

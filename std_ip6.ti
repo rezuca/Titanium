@@ -1,0 +1,54 @@
+// std_ip6.ti — Freestanding IPv6 hextet classification and compression helpers (zero libc, IR-safe)
+
+fn ip6_is_valid_group(g: int) -> int {
+    if g >= 0 and g <= 65535 { return 1 }
+    return 0
+}
+
+fn ip6_is_zero_group(g: int) -> int {
+    if g == 0 { return 1 }
+    return 0
+}
+
+fn ip6_is_link_local(g0: int) -> int {
+    if g0 >= 65152 and g0 <= 65215 { return 1 }
+    return 0
+}
+
+fn ip6_is_unique_local(g0: int) -> int {
+    if g0 >= 64512 and g0 <= 65023 { return 1 }
+    return 0
+}
+
+fn ip6_is_multicast(g0: int) -> int {
+    if g0 >= 65280 and g0 <= 65535 { return 1 }
+    return 0
+}
+
+fn ip6_is_global_unicast(g0: int) -> int {
+    if g0 >= 8192 and g0 <= 16383 { return 1 }
+    return 0
+}
+
+fn ip6_prefix_groups(prefix_len: int) -> int {
+    if prefix_len <= 0 { return 0 }
+    if prefix_len >= 128 { return 8 }
+    return prefix_len / 16
+}
+
+fn ip6_group_hi(g: int) -> int {
+    let mut v = g % 65536
+    if v < 0 { v = v + 65536 }
+    return (v / 256) % 256
+}
+
+fn ip6_group_lo(g: int) -> int {
+    let mut v = g % 65536
+    if v < 0 { v = v + 65536 }
+    return v % 256
+}
+
+fn ip6_zero_run_best(cur_len: int, best_len: int) -> int {
+    if cur_len > best_len { return cur_len }
+    return best_len
+}
