@@ -593,4 +593,50 @@ fi
 printf '%s\n' "$s1_out" | tr '\n' ' ' | grep -q "1 2 3 4 1 29 0 4 1 1"
 echo "  PASS (std_path, std_time, std_regex)"
 
+# Smoke test for std_fmt.ti, std_csv.ti, std_base64.ti
+cat std_os.ti std_fmt.ti std_csv.ti std_base64.ti > "$T/ti_step2_suite.ti"
+cat >> "$T/ti_step2_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let buf = os_arena_alloc(a, 32)
+let n1 = fmt_write_int(buf, 0, 0 - 42)
+print(n1)
+print(mem_read8(buf))
+print(mem_read8(buf + 1))
+print(mem_read8(buf + 2))
+let n2 = fmt_write_hex(buf, 0, 255)
+print(n2)
+print(mem_read8(buf))
+let row = os_arena_alloc(a, 16)
+let _r0 = mem_write8(row, 97)
+let _r1 = mem_write8(row + 1, 44)
+let _r2 = mem_write8(row + 2, 98)
+let _r3 = mem_write8(row + 3, 44)
+let _r4 = mem_write8(row + 4, 99)
+print(csv_count_fields(row, 5, 0, 44))
+print(csv_count_rows(row, 5))
+let enc = os_arena_alloc(a, 16)
+let dec = os_arena_alloc(a, 16)
+let src3 = os_arena_alloc(a, 8)
+let _s0 = mem_write8(src3, 77)
+let _s1 = mem_write8(src3 + 1, 97)
+let _s2 = mem_write8(src3 + 2, 110)
+let el = b64_encode(enc, src3, 3)
+print(el)
+let dl = b64_decode(dec, enc, el)
+print(dl)
+print(mem_read8(dec))
+print(mem_read8(dec + 2))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step2_suite.ti" -o "$T/ti_step2_suite_elf"
+set +e
+s2_out="$("$T/ti_step2_suite_elf")"
+s2_rc=$?
+set -e
+if [ "$s2_rc" -ne 0 ]; then
+    echo "FAIL: ti_step2_suite_elf exited $s2_rc (stdout: '$s2_out')"
+    exit 1
+fi
+printf '%s\n' "$s2_out" | tr '\n' ' ' | grep -q "3 45 52 50 2 102 3 1 4 3 77 110"
+echo "  PASS (std_fmt, std_csv, std_base64)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -1,0 +1,100 @@
+// std_fmt.ti — Freestanding buffer-based number & byte formatters (zero libc)
+
+fn fmt_hex_digit(v: int) -> int {
+    let d = v & 15
+    if d < 10 { return 48 + d }
+    return 87 + d
+}
+
+fn fmt_hex_digit_upper(v: int) -> int {
+    let d = v & 15
+    if d < 10 { return 48 + d }
+    return 55 + d
+}
+
+fn fmt_write_byte(dst: int, pos: int, b: int) -> int {
+    let _w = mem_write8(dst + pos, b & 255)
+    return pos + 1
+}
+
+fn fmt_write_repeat(dst: int, pos: int, b: int, count: int) -> int {
+    let mut p = pos
+    let mut i = 0
+    let val = b & 255
+    while i < count {
+        let _w = mem_write8(dst + p, val)
+        p = p + 1
+        i = i + 1
+    }
+    return p
+}
+
+fn fmt_reverse_range(dst: int, start: int, end_i: int) -> int {
+    let mut l = start
+    let mut r = end_i - 1
+    while l < r {
+        let a = mem_read8(dst + l)
+        let b = mem_read8(dst + r)
+        let _w1 = mem_write8(dst + l, b)
+        let _w2 = mem_write8(dst + r, a)
+        l = l + 1
+        r = r - 1
+    }
+    return end_i
+}
+
+fn fmt_write_uint(dst: int, pos: int, val: int) -> int {
+    if val == 0 {
+        let _w0 = mem_write8(dst + pos, 48)
+        return pos + 1
+    }
+    let mut x = val
+    let mut p = pos
+    while x > 0 {
+        let d = x % 10
+        let _wd = mem_write8(dst + p, 48 + d)
+        p = p + 1
+        x = x / 10
+    }
+    return fmt_reverse_range(dst, pos, p)
+}
+
+fn fmt_write_int(dst: int, pos: int, val: int) -> int {
+    if val < 0 {
+        let _ws = mem_write8(dst + pos, 45)
+        return fmt_write_uint(dst, pos + 1, 0 - val)
+    }
+    return fmt_write_uint(dst, pos, val)
+}
+
+fn fmt_write_hex(dst: int, pos: int, val: int) -> int {
+    if val == 0 {
+        let _w0 = mem_write8(dst + pos, 48)
+        return pos + 1
+    }
+    let mut x = val
+    let mut p = pos
+    while x > 0 {
+        let d = fmt_hex_digit(x & 15)
+        let _wd = mem_write8(dst + p, d)
+        p = p + 1
+        x = x / 16
+    }
+    return fmt_reverse_range(dst, pos, p)
+}
+
+fn fmt_write_bin(dst: int, pos: int, val: int) -> int {
+    if val == 0 {
+        let _w0 = mem_write8(dst + pos, 48)
+        return pos + 1
+    }
+    let mut x = val
+    let mut p = pos
+    while x > 0 {
+        let bit = x & 1
+        let _wb = mem_write8(dst + p, 48 + bit)
+        p = p + 1
+        x = x / 2
+    }
+    return fmt_reverse_range(dst, pos, p)
+}

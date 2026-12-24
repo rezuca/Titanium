@@ -77,3 +77,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_path.ti`: POSIX path manipulation (abs check, trim, basename/dirname/ext, segment count, join).
 - `std_time.ti`: Gregorian calendar math (leap years, validation, Howard Hinnant days-from-civil, weekday, Unix seconds).
 - `std_regex.ti`: glob pattern matcher (`*`, `?`, `[abc]`, `[a-z]`, negation) and literal search/count.
+- `std_fmt.ti`: buffer-based integer, hex, binary, and repeat formatters.
+- `std_csv.ti`: RFC-4180 CSV row/field scanner and counter (quoted fields supported).
+- `std_base64.ti`: RFC 4648 Base64 encoder and decoder.
