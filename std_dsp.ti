@@ -1,0 +1,59 @@
+// std_dsp.ti — Freestanding integer signal processing and DSP helpers (zero libc, IR-safe)
+
+fn dsp_abs(x: int) -> int {
+    if x < 0 { return 0 - x }
+    return x
+}
+
+fn dsp_clamp_s16(x: int) -> int {
+    if x < -32768 { return -32768 }
+    if x > 32767 { return 32767 }
+    return x
+}
+
+fn dsp_ema_step(prev: int, sample: int, alpha_permille: int) -> int {
+    let mut a = alpha_permille
+    if a < 0 { a = 0 }
+    if a > 1000 { a = 1000 }
+    return ((a * sample) + ((1000 - a) * prev)) / 1000
+}
+
+fn dsp_mix(a: int, b: int, wet_permille: int) -> int {
+    let mut w = wet_permille
+    if w < 0 { w = 0 }
+    if w > 1000 { w = 1000 }
+    return (((1000 - w) * a) + (w * b)) / 1000
+}
+
+fn dsp_gain_pct(sample: int, pct: int) -> int {
+    return (sample * pct) / 100
+}
+
+fn dsp_soft_clip(x: int, limit: int) -> int {
+    if limit <= 0 { return 0 }
+    if x > limit { return limit }
+    if x < (0 - limit) { return 0 - limit }
+    return x
+}
+
+fn dsp_quantize(x: int, step: int) -> int {
+    if step <= 0 { return x }
+    return (x / step) * step
+}
+
+fn dsp_deadzone(x: int, thresh: int) -> int {
+    if thresh < 0 { return x }
+    if dsp_abs(x) <= thresh { return 0 }
+    return x
+}
+
+fn dsp_zero_cross(prev: int, curr: int) -> int {
+    if (prev < 0 and curr >= 0) or (prev >= 0 and curr < 0) {
+        return 1
+    }
+    return 0
+}
+
+fn dsp_diff(prev: int, curr: int) -> int {
+    return curr - prev
+}

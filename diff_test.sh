@@ -1354,4 +1354,39 @@ if ! printf '%s\n' "$s16_flat" | grep -q -- "18 3 1 51440 1 1800 1050 33 1 1210 
 fi
 echo "  PASS (std_checksum, std_money, std_sched)"
 
+# Smoke test for std_dsp.ti, std_phys.ti, std_perm.ti
+cat std_os.ti std_dsp.ti std_phys.ti std_perm.ti > "$T/ti_step17_suite.ti"
+cat >> "$T/ti_step17_suite.ti" << 'TISRC'
+print(dsp_ema_step(100, 200, 250))
+print(dsp_mix(10, 30, 500))
+print(dsp_quantize(123, 10))
+print(dsp_zero_cross(-5, 3))
+print(phys_vel_const_a(10, 4, 5))
+print(phys_disp_const_a(10, 4, 5))
+print(phys_kinetic_energy(2, 6))
+print(phys_power(100, 4))
+print(perm_make(7, 5, 5))
+print(perm_owner(493))
+print(perm_group(493))
+print(perm_other(493))
+print(perm_can_read(5))
+print(perm_can_write(5))
+print(perm_can_exec(5))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step17_suite.ti" -o "$T/ti_step17_suite_elf"
+set +e
+s17_out="$("$T/ti_step17_suite_elf")"
+s17_rc=$?
+set -e
+if [ "$s17_rc" -ne 0 ]; then
+    echo "FAIL: ti_step17_suite_elf exited $s17_rc (stdout: '$s17_out')"
+    exit 1
+fi
+s17_flat="$(printf '%s\n' "$s17_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s17_flat" | grep -q -- "125 20 120 1 30 100 36 25 493 7 5 5 1 0 1"; then
+    echo "FAIL: ti_step17_suite_elf mismatch (expected '125 20 120 1 30 100 36 25 493 7 5 5 1 0 1', got '$s17_flat')"
+    exit 1
+fi
+echo "  PASS (std_dsp, std_phys, std_perm)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

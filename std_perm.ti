@@ -1,0 +1,49 @@
+// std_perm.ti — Freestanding POSIX file permission mode helpers (pure arithmetic, zero libc, IR-safe)
+
+fn perm_rwx(r: int, w: int, x: int) -> int {
+    let mut v = 0
+    if r != 0 { v = v + 4 }
+    if w != 0 { v = v + 2 }
+    if x != 0 { v = v + 1 }
+    return v
+}
+
+fn perm_make(owner: int, group: int, other: int) -> int {
+    let u = owner % 8
+    let g = group % 8
+    let o = other % 8
+    return (u * 64) + (g * 8) + o
+}
+
+fn perm_owner(mode: int) -> int {
+    return (mode / 64) % 8
+}
+
+fn perm_group(mode: int) -> int {
+    return (mode / 8) % 8
+}
+
+fn perm_other(mode: int) -> int {
+    return mode % 8
+}
+
+fn perm_can_read(triad: int) -> int {
+    return (triad / 4) % 2
+}
+
+fn perm_can_write(triad: int) -> int {
+    return (triad / 2) % 2
+}
+
+fn perm_can_exec(triad: int) -> int {
+    return triad % 2
+}
+
+fn perm_is_valid(mode: int) -> int {
+    if mode >= 0 and mode <= 511 { return 1 }
+    return 0
+}
+
+fn perm_has_setuid(mode: int) -> int {
+    return (mode / 2048) % 2
+}

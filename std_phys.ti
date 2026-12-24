@@ -1,0 +1,46 @@
+// std_phys.ti — Freestanding integer kinematics, mechanics, and Ohm's law helpers (zero libc, IR-safe)
+
+fn phys_dist_const_v(v: int, t: int) -> int {
+    return v * t
+}
+
+fn phys_vel_const_a(v0: int, a: int, t: int) -> int {
+    return v0 + (a * t)
+}
+
+fn phys_disp_const_a(v0: int, a: int, t: int) -> int {
+    return (v0 * t) + ((a * t * t) / 2)
+}
+
+fn phys_momentum(m: int, v: int) -> int {
+    return m * v
+}
+
+fn phys_force(m: int, a: int) -> int {
+    return m * a
+}
+
+fn phys_kinetic_energy(m: int, v: int) -> int {
+    return (m * v * v) / 2
+}
+
+fn phys_potential_energy(m: int, g: int, h: int) -> int {
+    return m * g * h
+}
+
+fn phys_work(f: int, d: int) -> int {
+    return f * d
+}
+
+fn phys_power(work: int, t: int) -> int {
+    if t == 0 { return 0 }
+    return work / t
+}
+
+fn phys_ohm_v(i: int, r: int) -> int {
+    return i * r
+}
+
+fn phys_ohm_p(v: int, i: int) -> int {
+    return v * i
+}

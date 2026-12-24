@@ -122,3 +122,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_checksum.ti`: Fletcher-16/32, sum8, Luhn check digit/validation, digit sum, and mod-97 checks.
 - `std_money.ti`: exact integer cent/basis-point percentage, tax, discount, split, and compounding math.
 - `std_sched.ti`: exponential/linear backoff, interval ticks, token-bucket refill/take, and duty-cycle helpers.
+- `std_dsp.ti`: integer EMA, mix, gain, soft-clip, quantize, deadzone, and zero-crossing DSP helpers.
+- `std_phys.ti`: integer kinematics, force/energy/work/power, and Ohm's law helpers.
+- `std_perm.ti`: arithmetic POSIX permission mode (`rwx`, owner/group/other, setuid) helpers.
