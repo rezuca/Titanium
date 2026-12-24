@@ -1,0 +1,73 @@
+// std_utf16.ti — Freestanding UTF-16LE code unit & surrogate pair helpers (zero libc, IR-safe)
+
+fn u16_is_high_surrogate(u: int) -> int {
+    if u >= 55296 and u <= 56319 { return 1 }
+    return 0
+}
+
+fn u16_is_low_surrogate(u: int) -> int {
+    if u >= 56320 and u <= 57343 { return 1 }
+    return 0
+}
+
+fn u16_is_surrogate(u: int) -> int {
+    if u >= 55296 and u <= 57343 { return 1 }
+    return 0
+}
+
+fn u16_codepoint_units(cp: int) -> int {
+    if cp < 0 or cp > 1114111 { return 0 }
+    if cp >= 55296 and cp <= 57343 { return 0 }
+    if cp <= 65535 { return 1 }
+    return 2
+}
+
+fn u16_decode_pair(hi: int, lo: int) -> int {
+    if u16_is_high_surrogate(hi) == 0 or u16_is_low_surrogate(lo) == 0 { return -1 }
+    let hi_off = hi - 55296
+    let lo_off = lo - 56320
+    return 65536 + (hi_off * 1024) + lo_off
+}
+
+fn u16_read_le(ptr: int, unit_idx: int) -> int {
+    if unit_idx < 0 { return 0 }
+    let off = unit_idx * 2
+    let b0 = mem_read8(ptr + off)
+    let b1 = mem_read8(ptr + off + 1)
+    return b0 + (b1 * 256)
+}
+
+fn u16_write_le(ptr: int, unit_idx: int, val: int) -> int {
+    if unit_idx < 0 { return 0 }
+    let off = unit_idx * 2
+    let mut v = val % 65536
+    if v < 0 { v = v + 65536 }
+    let b0 = v % 256
+    let b1 = v / 256
+    let _w0 = mem_write8(ptr + off, b0)
+    let _w1 = mem_write8(ptr + off + 1, b1)
+    return 1
+}
+
+fn u16_count_codepoints(ptr: int, units: int) -> int {
+    if units <= 0 { return 0 }
+    let mut i = 0
+    let mut cnt = 0
+    while i < units {
+        let u = u16_read_le(ptr, i)
+        if u16_is_high_surrogate(u) == 1 and (i + 1) < units {
+            let nx = u16_read_le(ptr, i + 1)
+            if u16_is_low_surrogate(nx) == 1 {
+                cnt = cnt + 1
+                i = i + 2
+            } else {
+                cnt = cnt + 1
+                i = i + 1
+            }
+        } else {
+            cnt = cnt + 1
+            i = i + 1
+        }
+    }
+    return cnt
+}

@@ -901,4 +901,50 @@ if ! printf '%s\n' "$s6_flat" | grep -q -- "21 5863208 2 195 3 5 20 10 0 4 2 1 1
 fi
 echo "  PASS (6-arg ABI, std_hash, std_deque, std_bigint)"
 
+# Smoke test for std_utf16.ti, std_pool.ti, std_bloom.ti
+cat std_os.ti std_utf16.ti std_pool.ti std_bloom.ti > "$T/ti_step7_suite.ti"
+cat >> "$T/ti_step7_suite.ti" << 'TISRC'
+let ar = os_arena_new(1024)
+let ub = os_arena_alloc(ar, 16)
+let _u0 = u16_write_le(ub, 0, 55357)
+let _u1 = u16_write_le(ub, 1, 56832)
+let _u2 = u16_write_le(ub, 2, 65)
+print(u16_decode_pair(55357, 56832))
+print(u16_count_codepoints(ub, 3))
+print(u16_read_le(ub, 2))
+print(u16_codepoint_units(128512))
+let pb = os_arena_alloc(ar, 128)
+let _pi = pool_init(pb, 16, 3)
+let p1 = pool_alloc(pb)
+let p2 = pool_alloc(pb)
+print(pool_used(pb))
+print(pool_avail(pb))
+let _pf = pool_free(pb, p1)
+print(pool_used(pb))
+let p3 = pool_alloc(pb)
+let mut same = 0
+if p3 == p1 { same = 1 }
+print(same)
+let bf = os_arena_alloc(ar, 16)
+let _bc = bf_clear(bf, 64)
+let _ba = bf_add(bf, 64, 17, 29)
+print(bf_might_contain(bf, 64, 17, 29))
+print(bf_might_contain(bf, 64, 5, 11))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step7_suite.ti" -o "$T/ti_step7_suite_elf"
+set +e
+s7_out="$("$T/ti_step7_suite_elf")"
+s7_rc=$?
+set -e
+if [ "$s7_rc" -ne 0 ]; then
+    echo "FAIL: ti_step7_suite_elf exited $s7_rc (stdout: '$s7_out')"
+    exit 1
+fi
+s7_flat="$(printf '%s\n' "$s7_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s7_flat" | grep -q -- "128512 2 65 2 2 1 1 1 1 0"; then
+    echo "FAIL: ti_step7_suite_elf mismatch (expected '128512 2 65 2 2 1 1 1 1 0', got '$s7_flat')"
+    exit 1
+fi
+echo "  PASS (std_utf16, std_pool, std_bloom)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -124,3 +124,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_hash.ti`: non-cryptographic hashes (`djb2`, `sdbm`, `fnv1a32`, `bytes_sum`, `int_mix`, `hash_slot`).
 - `std_deque.ti`: zero-alloc fixed-capacity circular integer deque over caller memory.
 - `std_bigint.ti`: unsigned multi-limb base-10000 arithmetic over `os_vec` (`add`, `sub`, `mul_small`, `cmp`).
+- `std_utf16.ti`: UTF-16LE read/write, surrogate checks, pair decoding, and codepoint counting.
+- `std_pool.ti`: O(1) fixed-block free-list slab allocator over caller memory.
+- `std_bloom.ti`: self-contained byte-backed double-hashed Bloom filter.

@@ -1,0 +1,56 @@
+// std_pool.ti — Freestanding O(1) fixed-block free-list slab pool (zero libc, IR-safe)
+// Header (32 bytes): [free_head: i64][block_size: i64][cap: i64][used: i64]
+// Caller buffer must hold 32 + (cap * block_size) bytes; block_size >= 8 recommended.
+
+fn pool_init(hdr: int, block_size: int, cap: int) -> int {
+    if block_size < 8 or cap <= 0 { return 0 }
+    let base = hdr + 32
+    let mut i = 0
+    while i < cap {
+        let cur = base + (i * block_size)
+        let mut nxt = 0
+        if (i + 1) < cap {
+            nxt = base + ((i + 1) * block_size)
+        }
+        let _w = mem_write64(cur, nxt)
+        i = i + 1
+    }
+    let _fh = mem_write64(hdr + 0, base)
+    let _bs = mem_write64(hdr + 8, block_size)
+    let _cp = mem_write64(hdr + 16, cap)
+    let _us = mem_write64(hdr + 24, 0)
+    return cap
+}
+
+fn pool_alloc(hdr: int) -> int {
+    let head = mem_read64(hdr + 0)
+    if head == 0 { return 0 }
+    let nxt = mem_read64(head)
+    let used = mem_read64(hdr + 24)
+    let _fh = mem_write64(hdr + 0, nxt)
+    let _us = mem_write64(hdr + 24, used + 1)
+    return head
+}
+
+fn pool_free(hdr: int, ptr: int) -> int {
+    if ptr == 0 { return 0 }
+    let head = mem_read64(hdr + 0)
+    let used = mem_read64(hdr + 24)
+    if used <= 0 { return 0 }
+    let _w = mem_write64(ptr, head)
+    let _fh = mem_write64(hdr + 0, ptr)
+    let _us = mem_write64(hdr + 24, used - 1)
+    return 1
+}
+
+fn pool_used(hdr: int) -> int {
+    return mem_read64(hdr + 24)
+}
+
+fn pool_cap(hdr: int) -> int {
+    return mem_read64(hdr + 16)
+}
+
+fn pool_avail(hdr: int) -> int {
+    return mem_read64(hdr + 16) - mem_read64(hdr + 24)
+}

@@ -1,0 +1,70 @@
+// std_bloom.ti — Freestanding Bloom filter over caller byte buffer (zero libc, IR-safe)
+// Self-contained (uses double-hashing from two caller-supplied 64-bit hashes, or std_hash.ti).
+
+fn bf_byte_len(nbits: int) -> int {
+    if nbits <= 0 { return 0 }
+    return (nbits + 7) / 8
+}
+
+fn bf_pow2_8(bit: int) -> int {
+    let mut p = 1
+    let mut i = 0
+    while i < bit {
+        p = p * 2
+        i = i + 1
+    }
+    return p
+}
+
+fn bf_clear(buf: int, nbits: int) -> int {
+    let nb = bf_byte_len(nbits)
+    let mut i = 0
+    while i < nb {
+        let _w = mem_write8(buf + i, 0)
+        i = i + 1
+    }
+    return nb
+}
+
+fn bf_set_bit(buf: int, nbits: int, idx: int) -> int {
+    if nbits <= 0 { return 0 }
+    let mut bi = idx
+    if bi < 0 { bi = 0 - bi }
+    let pos = bi % nbits
+    let byte_i = pos / 8
+    let bit_i = pos % 8
+    let mask = bf_pow2_8(bit_i)
+    let cur = mem_read8(buf + byte_i)
+    if ((cur / mask) % 2) == 0 {
+        let _w = mem_write8(buf + byte_i, cur + mask)
+    }
+    return 1
+}
+
+fn bf_get_bit(buf: int, nbits: int, idx: int) -> int {
+    if nbits <= 0 { return 0 }
+    let mut bi = idx
+    if bi < 0 { bi = 0 - bi }
+    let pos = bi % nbits
+    let byte_i = pos / 8
+    let bit_i = pos % 8
+    let mask = bf_pow2_8(bit_i)
+    let cur = mem_read8(buf + byte_i)
+    return (cur / mask) % 2
+}
+
+fn bf_add(buf: int, nbits: int, h1: int, h2: int) -> int {
+    if nbits <= 0 { return 0 }
+    let _s1 = bf_set_bit(buf, nbits, h1)
+    let _s2 = bf_set_bit(buf, nbits, h2)
+    let _s3 = bf_set_bit(buf, nbits, h1 + h2)
+    return 1
+}
+
+fn bf_might_contain(buf: int, nbits: int, h1: int, h2: int) -> int {
+    if nbits <= 0 { return 0 }
+    if bf_get_bit(buf, nbits, h1) == 0 { return 0 }
+    if bf_get_bit(buf, nbits, h2) == 0 { return 0 }
+    if bf_get_bit(buf, nbits, h1 + h2) == 0 { return 0 }
+    return 1
+}
