@@ -1,26 +1,26 @@
-// std_fmt.ti — Freestanding buffer-based number & byte formatters (zero libc)
+// std_fmt.ti — Freestanding buffer-based number & byte formatters (zero libc, IR-safe arithmetic)
 
 fn fmt_hex_digit(v: int) -> int {
-    let d = v & 15
+    let d = v % 16
     if d < 10 { return 48 + d }
     return 87 + d
 }
 
 fn fmt_hex_digit_upper(v: int) -> int {
-    let d = v & 15
+    let d = v % 16
     if d < 10 { return 48 + d }
     return 55 + d
 }
 
 fn fmt_write_byte(dst: int, pos: int, b: int) -> int {
-    let _w = mem_write8(dst + pos, b & 255)
+    let _w = mem_write8(dst + pos, b % 256)
     return pos + 1
 }
 
 fn fmt_write_repeat(dst: int, pos: int, b: int, count: int) -> int {
     let mut p = pos
     let mut i = 0
-    let val = b & 255
+    let val = b % 256
     while i < count {
         let _w = mem_write8(dst + p, val)
         p = p + 1
@@ -75,7 +75,7 @@ fn fmt_write_hex(dst: int, pos: int, val: int) -> int {
     let mut x = val
     let mut p = pos
     while x > 0 {
-        let d = fmt_hex_digit(x & 15)
+        let d = fmt_hex_digit(x % 16)
         let _wd = mem_write8(dst + p, d)
         p = p + 1
         x = x / 16
@@ -91,7 +91,7 @@ fn fmt_write_bin(dst: int, pos: int, val: int) -> int {
     let mut x = val
     let mut p = pos
     while x > 0 {
-        let bit = x & 1
+        let bit = x % 2
         let _wb = mem_write8(dst + p, 48 + bit)
         p = p + 1
         x = x / 2

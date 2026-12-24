@@ -1,11 +1,31 @@
-// std_crypto.ti — Freestanding hashes, CRC-32 & constant-time primitives (zero libc)
+// std_crypto.ti — Freestanding hashes, CRC-32 & constant-time primitives (zero libc, IR-safe arithmetic)
+
+fn crypto_xor_u32(a: int, b: int) -> int {
+    let mut x = a % 4294967296
+    let mut y = b % 4294967296
+    if x < 0 { x = x + 4294967296 }
+    if y < 0 { y = y + 4294967296 }
+    let mut res = 0
+    let mut bit = 1
+    let mut i = 0
+    while i < 32 {
+        let bx = x % 2
+        let by = y % 2
+        if bx != by { res = res + bit }
+        x = x / 2
+        y = y / 2
+        bit = bit * 2
+        i = i + 1
+    }
+    return res
+}
 
 fn crypto_fnv1a32(ptr: int, n: int) -> int {
     let mut h = 2166136261
     let mut i = 0
     while i < n {
-        h = h ^ mem_read8(ptr + i)
-        h = (h * 16777619) & 4294967295
+        h = crypto_xor_u32(h, mem_read8(ptr + i))
+        h = (h * 16777619) % 4294967296
         i = i + 1
     }
     return h
@@ -16,7 +36,7 @@ fn crypto_sdbm(ptr: int, n: int) -> int {
     let mut i = 0
     while i < n {
         let c = mem_read8(ptr + i)
-        h = (c + (h * 65599)) & 4294967295
+        h = (c + (h * 65599)) % 4294967296
         i = i + 1
     }
     return h
@@ -26,26 +46,28 @@ fn crypto_crc32_ieee(ptr: int, n: int) -> int {
     let mut crc = 4294967295
     let mut i = 0
     while i < n {
-        crc = crc ^ mem_read8(ptr + i)
+        crc = crypto_xor_u32(crc, mem_read8(ptr + i))
         let mut b = 0
         while b < 8 {
-            if (crc & 1) != 0 {
-                crc = ((crc / 2) ^ 3988292384) & 4294967295
+            if (crc % 2) != 0 {
+                crc = crypto_xor_u32(crc / 2, 3988292384) % 4294967296
             } else {
-                crc = (crc / 2) & 4294967295
+                crc = (crc / 2) % 4294967296
             }
             b = b + 1
         }
         i = i + 1
     }
-    return (crc ^ 4294967295) & 4294967295
+    return crypto_xor_u32(crc, 4294967295)
 }
 
 fn crypto_ct_eq_bytes(p1: int, p2: int, n: int) -> int {
     let mut diff = 0
     let mut i = 0
     while i < n {
-        diff = diff | (mem_read8(p1 + i) ^ mem_read8(p2 + i))
+        let b1 = mem_read8(p1 + i)
+        let b2 = mem_read8(p2 + i)
+        if b1 != b2 { diff = diff + 1 }
         i = i + 1
     }
     if diff == 0 { return 1 }
@@ -58,12 +80,13 @@ fn crypto_ct_select(cond: int, a: int, b: int) -> int {
 }
 
 fn crypto_xor_buffer(dst: int, src: int, n: int, key: int) -> int {
-    let mut k = key & 255
+    let mut k = key % 256
     let mut i = 0
     while i < n {
-        let v = mem_read8(src + i) ^ k
+        let b = mem_read8(src + i)
+        let v = crypto_xor_u32(b, k) % 256
         let _w = mem_write8(dst + i, v)
-        k = (k + 31) & 255
+        k = (k + 31) % 256
         i = i + 1
     }
     return n
@@ -87,5 +110,5 @@ fn crypto_adler32(ptr: int, n: int) -> int {
         b = (b + a) % 65521
         i = i + 1
     }
-    return ((b * 65536) | a) & 4294967295
+    return ((b * 65536) + a) % 4294967296
 }

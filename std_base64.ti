@@ -1,4 +1,4 @@
-// std_base64.ti — Freestanding RFC 4648 Base64 encoder & decoder (zero libc)
+// std_base64.ti — Freestanding RFC 4648 Base64 encoder & decoder (zero libc, IR-safe arithmetic)
 
 fn b64_encode_len(n: int) -> int {
     if n <= 0 { return 0 }
@@ -6,7 +6,7 @@ fn b64_encode_len(n: int) -> int {
 }
 
 fn b64_enc_char(v: int) -> int {
-    let x = v & 63
+    let x = v % 64
     if x < 26 { return 65 + x }
     if x < 52 { return 71 + x }
     if x < 62 { return x - 4 }
@@ -41,19 +41,19 @@ fn b64_encode(dst: int, src: int, n: int) -> int {
             b2 = mem_read8(src + i + 2)
             has2 = 1
         }
-        let triple = (b0 * 65536) | (b1 * 256) | b2
-        let c0 = b64_enc_char((triple / 262144) & 63)
-        let c1 = b64_enc_char((triple / 4096) & 63)
+        let triple = (b0 * 65536) + (b1 * 256) + b2
+        let c0 = b64_enc_char((triple / 262144) % 64)
+        let c1 = b64_enc_char((triple / 4096) % 64)
         let _w0 = mem_write8(dst + o, c0)
         let _w1 = mem_write8(dst + o + 1, c1)
         if has1 == 1 {
-            let c2 = b64_enc_char((triple / 64) & 63)
+            let c2 = b64_enc_char((triple / 64) % 64)
             let _w2 = mem_write8(dst + o + 2, c2)
         } else {
             let _w2p = mem_write8(dst + o + 2, 61)
         }
         if has2 == 1 {
-            let c3 = b64_enc_char(triple & 63)
+            let c3 = b64_enc_char(triple % 64)
             let _w3 = mem_write8(dst + o + 3, c3)
         } else {
             let _w3p = mem_write8(dst + o + 3, 61)
@@ -78,16 +78,16 @@ fn b64_decode(dst: int, src: int, n: int) -> int {
         let v2 = b64_dec_val(r2)
         let v3 = b64_dec_val(r3)
         if v0 < 0 or v0 == 64 or v1 < 0 or v1 == 64 or v2 < 0 or v3 < 0 { return 0 - 1 }
-        let b0 = ((v0 * 4) | (v1 / 16)) & 255
+        let b0 = ((v0 * 4) + (v1 / 16)) % 256
         let _w0 = mem_write8(dst + o, b0)
         o = o + 1
         if v2 != 64 {
-            let b1 = (((v1 & 15) * 16) | (v2 / 4)) & 255
+            let b1 = (((v1 % 16) * 16) + (v2 / 4)) % 256
             let _w1 = mem_write8(dst + o, b1)
             o = o + 1
         }
         if v3 != 64 and v2 != 64 {
-            let b2 = (((v2 & 3) * 64) | v3) & 255
+            let b2 = (((v2 % 4) * 64) + v3) % 256
             let _w2 = mem_write8(dst + o, b2)
             o = o + 1
         }

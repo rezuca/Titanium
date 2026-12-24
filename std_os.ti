@@ -1790,13 +1790,33 @@ fn os_hash_fnv1a64(ptr: int, n: int) -> int {
 }
 
 
-// --- Checksums, Hashing & Byte Codecs (20 freestanding helpers) ---
+// --- Checksums, Hashing & Byte Codecs (20 freestanding helpers, pure arithmetic IR-safe) ---
+
+fn os_xor_u32(a: int, b: int) -> int {
+    let mut x = a % 4294967296
+    let mut y = b % 4294967296
+    if x < 0 { x = x + 4294967296 }
+    if y < 0 { y = y + 4294967296 }
+    let mut res = 0
+    let mut bit = 1
+    let mut i = 0
+    while i < 32 {
+        let bx = x % 2
+        let by = y % 2
+        if bx != by { res = res + bit }
+        x = x / 2
+        y = y / 2
+        bit = bit * 2
+        i = i + 1
+    }
+    return res
+}
 
 fn os_checksum16(ptr: int, n: int) -> int {
     let mut sum = 0
     let mut i = 0
     while i < n {
-        sum = (sum + mem_read8(ptr + i)) & 65535
+        sum = (sum + mem_read8(ptr + i)) % 65536
         i = i + 1
     }
     return sum
@@ -1806,13 +1826,13 @@ fn os_crc8(ptr: int, n: int) -> int {
     let mut crc = 0
     let mut i = 0
     while i < n {
-        crc = crc ^ mem_read8(ptr + i)
+        crc = os_xor_u32(crc, mem_read8(ptr + i)) % 256
         let mut b = 0
         while b < 8 {
-            if (crc & 128) != 0 {
-                crc = ((crc * 2) ^ 7) & 255
+            if crc >= 128 {
+                crc = os_xor_u32(crc * 2, 7) % 256
             } else {
-                crc = (crc * 2) & 255
+                crc = (crc * 2) % 256
             }
             b = b + 1
         }
@@ -1826,49 +1846,48 @@ fn os_djb2_bytes(ptr: int, n: int) -> int {
     let mut i = 0
     while i < n {
         let c = mem_read8(ptr + i)
-        h = ((h * 33) + c) & 2147483647
+        h = ((h * 33) + c) % 2147483647
         i = i + 1
     }
     return h
 }
 
 fn os_hash_mix64(x: int) -> int {
-    let mut z = x
-    z = (z ^ (z / 1073741824)) * 2246822519
-    z = z & 9223372036854775807
-    z = (z ^ (z / 32768)) * 3266489917
-    z = z & 9223372036854775807
-    return z ^ (z / 65536)
+    let mut z = x % 4294967296
+    if z < 0 { z = z + 4294967296 }
+    z = (os_xor_u32(z, z / 65536) * 2246822519) % 4294967296
+    z = (os_xor_u32(z, z / 32768) * 3266489917) % 4294967296
+    return os_xor_u32(z, z / 65536)
 }
 
 fn os_pack_u16(lo: int, hi: int) -> int {
-    return (lo & 255) | ((hi & 255) * 256)
+    return (lo % 256) + ((hi % 256) * 256)
 }
 
 fn os_unpack_u16_lo(v: int) -> int {
-    return v & 255
+    return v % 256
 }
 
 fn os_unpack_u16_hi(v: int) -> int {
-    return (v / 256) & 255
+    return (v / 256) % 256
 }
 
 fn os_pack_u32_pair(lo: int, hi: int) -> int {
-    return (lo & 4294967295) | ((hi & 4294967295) * 4294967296)
+    return (lo % 4294967296) + ((hi % 4294967296) * 4294967296)
 }
 
 fn os_bswap16(v: int) -> int {
-    let lo = v & 255
-    let hi = (v / 256) & 255
-    return (lo * 256) | hi
+    let lo = v % 256
+    let hi = (v / 256) % 256
+    return (lo * 256) + hi
 }
 
 fn os_bswap32(v: int) -> int {
-    let b0 = v & 255
-    let b1 = (v / 256) & 255
-    let b2 = (v / 65536) & 255
-    let b3 = (v / 16777216) & 255
-    return (b0 * 16777216) | (b1 * 65536) | (b2 * 256) | b3
+    let b0 = v % 256
+    let b1 = (v / 256) % 256
+    let b2 = (v / 65536) % 256
+    let b3 = (v / 16777216) % 256
+    return (b0 * 16777216) + (b1 * 65536) + (b2 * 256) + b3
 }
 
 fn os_sum_sq(n: int) -> int {
@@ -1883,7 +1902,7 @@ fn os_pow_mod_safe(base: int, exp: int, modv: int) -> int {
     if b < 0 { b = b + modv }
     let mut e = exp
     while e > 0 {
-        if (e & 1) == 1 {
+        if (e % 2) == 1 {
             res = (res * b) % modv
         }
         e = e / 2
@@ -1915,7 +1934,7 @@ fn os_collatz_steps(n: int) -> int {
     let mut x = n
     let mut steps = 0
     while x > 1 and steps < 1000 {
-        if (x & 1) == 0 {
+        if (x % 2) == 0 {
             x = x / 2
         } else {
             x = 3 * x + 1
@@ -1927,7 +1946,7 @@ fn os_collatz_steps(n: int) -> int {
 
 fn os_mem_find_byte(ptr: int, n: int, byte: int) -> int {
     let mut i = 0
-    let target = byte & 255
+    let target = byte % 256
     while i < n {
         if mem_read8(ptr + i) == target { return i }
         i = i + 1
@@ -1938,7 +1957,7 @@ fn os_mem_find_byte(ptr: int, n: int, byte: int) -> int {
 fn os_mem_count_byte(ptr: int, n: int, byte: int) -> int {
     let mut i = 0
     let mut cnt = 0
-    let target = byte & 255
+    let target = byte % 256
     while i < n {
         if mem_read8(ptr + i) == target { cnt = cnt + 1 }
         i = i + 1
@@ -1951,7 +1970,7 @@ fn os_str_hash_djb2(s: int) -> int {
     let mut i = 0
     while mem_read8(s + i) != 0 {
         let c = mem_read8(s + i)
-        h = ((h * 33) + c) & 2147483647
+        h = ((h * 33) + c) % 2147483647
         i = i + 1
     }
     return h
