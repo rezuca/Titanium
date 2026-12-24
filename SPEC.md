@@ -113,3 +113,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_vec2.ti`: 2D integer vector dot, cross, squared length/distance, Manhattan, Chebyshev, and Newton `isqrt`.
 - `std_date.ti`: Gregorian leap year, month length, validation, day-of-year, Unix epoch days, and weekday.
 - `std_rat.ti`: exact integer GCD, LCM, rational normalization, comparison, and equality.
+- `std_vec3.ti`: 3D integer vector dot, cross components, squared length/distance, and Manhattan distance.
+- `std_num.ti`: modular exponentiation, `6k+/-1` primality test, `next_prime`, and integer utilities.
+- `std_timer.ti`: monotonic timer deltas, expiry checks, and duration unit conversions.

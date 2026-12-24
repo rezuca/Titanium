@@ -1248,4 +1248,36 @@ if ! printf '%s\n' "$s13_flat" | grep -q -- "11 -2 25 7 5 1 60 0 20811 4 6 12 2 
 fi
 echo "  PASS (std_vec2, std_date, std_rat)"
 
+# Smoke test for std_vec3.ti, std_num.ti, std_timer.ti
+cat std_os.ti std_vec3.ti std_num.ti std_timer.ti > "$T/ti_step14_suite.ti"
+cat >> "$T/ti_step14_suite.ti" << 'TISRC'
+print(v3_dot(1, 2, 3, 4, 5, 6))
+print(v3_len_sq(1, 2, 2))
+print(v3_manhattan(1, 2, 3, 4, 6, 3))
+print(v3_is_zero(0, 0, 0))
+print(num_pow_mod(2, 10, 1000))
+print(num_pow_mod(3, 5, 13))
+print(num_is_prime(97))
+print(num_next_prime(10))
+print(num_digit_count(-12345))
+print(tmr_elapsed(100, 1000))
+print(tmr_is_expired(100, 1000, 500))
+print(tmr_s_rem(165))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step14_suite.ti" -o "$T/ti_step14_suite_elf"
+set +e
+s14_out="$("$T/ti_step14_suite_elf")"
+s14_rc=$?
+set -e
+if [ "$s14_rc" -ne 0 ]; then
+    echo "FAIL: ti_step14_suite_elf exited $s14_rc (stdout: '$s14_out')"
+    exit 1
+fi
+s14_flat="$(printf '%s\n' "$s14_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s14_flat" | grep -q -- "32 9 7 1 24 9 1 11 5 900 1 45"; then
+    echo "FAIL: ti_step14_suite_elf mismatch (expected '32 9 7 1 24 9 1 11 5 900 1 45', got '$s14_flat')"
+    exit 1
+fi
+echo "  PASS (std_vec3, std_num, std_timer)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

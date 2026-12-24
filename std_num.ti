@@ -1,0 +1,88 @@
+// std_num.ti — Freestanding integer number-theory and utility helpers (zero libc, IR-safe)
+
+fn num_abs(x: int) -> int {
+    if x < 0 { return 0 - x }
+    return x
+}
+
+fn num_sign(x: int) -> int {
+    if x < 0 { return -1 }
+    if x > 0 { return 1 }
+    return 0
+}
+
+fn num_is_even(x: int) -> int {
+    if (x % 2) == 0 { return 1 }
+    return 0
+}
+
+fn num_is_odd(x: int) -> int {
+    if (x % 2) != 0 { return 1 }
+    return 0
+}
+
+fn num_min(a: int, b: int) -> int {
+    if a < b { return a }
+    return b
+}
+
+fn num_max(a: int, b: int) -> int {
+    if a > b { return a }
+    return b
+}
+
+fn num_clamp(x: int, lo: int, hi: int) -> int {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+fn num_pow_mod(base: int, exp: int, modulus: int) -> int {
+    if modulus <= 1 { return 0 }
+    if exp <= 0 { return 1 }
+    let mut b = base % modulus
+    if b < 0 { b = b + modulus }
+    let mut e = exp
+    let mut res = 1
+    while e > 0 {
+        if (e % 2) == 1 {
+            res = (res * b) % modulus
+        }
+        e = e / 2
+        b = (b * b) % modulus
+    }
+    return res
+}
+
+fn num_is_prime(n: int) -> int {
+    if n < 2 { return 0 }
+    if n == 2 or n == 3 { return 1 }
+    if (n % 2) == 0 or (n % 3) == 0 { return 0 }
+    let mut i = 5
+    while (i * i) <= n {
+        if (n % i) == 0 or (n % (i + 2)) == 0 { return 0 }
+        i = i + 6
+    }
+    return 1
+}
+
+fn num_next_prime(n: int) -> int {
+    let mut c = n
+    if c <= 2 { return 2 }
+    if (c % 2) == 0 { c = c + 1 }
+    while num_is_prime(c) == 0 {
+        c = c + 2
+    }
+    return c
+}
+
+fn num_digit_count(n: int) -> int {
+    let mut x = num_abs(n)
+    if x == 0 { return 1 }
+    let mut c = 0
+    while x > 0 {
+        c = c + 1
+        x = x / 10
+    }
+    return c
+}

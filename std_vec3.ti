@@ -1,0 +1,47 @@
+// std_vec3.ti — Freestanding 3D integer vector math helpers (zero libc, IR-safe)
+
+fn v3_abs(x: int) -> int {
+    if x < 0 { return 0 - x }
+    return x
+}
+
+fn v3_dot(ax: int, ay: int, az: int, bx: int, by: int, bz: int) -> int {
+    return (ax * bx) + (ay * by) + (az * bz)
+}
+
+fn v3_cross_x(ay: int, az: int, by: int, bz: int) -> int {
+    return (ay * bz) - (az * by)
+}
+
+fn v3_cross_y(ax: int, az: int, bx: int, bz: int) -> int {
+    return (az * bx) - (ax * bz)
+}
+
+fn v3_cross_z(ax: int, ay: int, bx: int, by: int) -> int {
+    return (ax * by) - (ay * bx)
+}
+
+fn v3_len_sq(x: int, y: int, z: int) -> int {
+    return (x * x) + (y * y) + (z * z)
+}
+
+fn v3_dist_sq(ax: int, ay: int, az: int, bx: int, by: int, bz: int) -> int {
+    let dx = bx - ax
+    let dy = by - ay
+    let dz = bz - az
+    return (dx * dx) + (dy * dy) + (dz * dz)
+}
+
+fn v3_manhattan(ax: int, ay: int, az: int, bx: int, by: int, bz: int) -> int {
+    return v3_abs(bx - ax) + v3_abs(by - ay) + v3_abs(bz - az)
+}
+
+fn v3_is_zero(x: int, y: int, z: int) -> int {
+    if x == 0 and y == 0 and z == 0 { return 1 }
+    return 0
+}
+
+fn v3_eq(ax: int, ay: int, az: int, bx: int, by: int, bz: int) -> int {
+    if ax == bx and ay == by and az == bz { return 1 }
+    return 0
+}

@@ -1,0 +1,47 @@
+// std_timer.ti — Freestanding duration conversion and monotonic timer delta helpers (zero libc, IR-safe)
+
+fn tmr_elapsed(start: int, now: int) -> int {
+    if now <= start { return 0 }
+    return now - start
+}
+
+fn tmr_is_expired(start: int, now: int, timeout: int) -> int {
+    if timeout <= 0 { return 1 }
+    if (now - start) >= timeout { return 1 }
+    return 0
+}
+
+fn tmr_ms_to_us(ms: int) -> int {
+    return ms * 1000
+}
+
+fn tmr_s_to_ms(s: int) -> int {
+    return s * 1000
+}
+
+fn tmr_m_to_s(m: int) -> int {
+    return m * 60
+}
+
+fn tmr_h_to_s(h: int) -> int {
+    return h * 3600
+}
+
+fn tmr_d_to_s(d: int) -> int {
+    return d * 86400
+}
+
+fn tmr_ms_rem(total_ms: int) -> int {
+    if total_ms <= 0 { return 0 }
+    return total_ms % 1000
+}
+
+fn tmr_s_rem(total_s: int) -> int {
+    if total_s <= 0 { return 0 }
+    return total_s % 60
+}
+
+fn tmr_m_rem(total_s: int) -> int {
+    if total_s <= 0 { return 0 }
+    return (total_s / 60) % 60
+}
