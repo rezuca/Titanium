@@ -639,4 +639,53 @@ fi
 printf '%s\n' "$s2_out" | tr '\n' ' ' | grep -q "3 45 52 50 2 102 3 1 4 3 77 110"
 echo "  PASS (std_fmt, std_csv, std_base64)"
 
+# Smoke test for std_hex.ti, std_url.ti, std_ini.ti
+cat std_os.ti std_hex.ti std_url.ti std_ini.ti > "$T/ti_step2_next_suite.ti"
+cat >> "$T/ti_step2_next_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let raw = os_arena_alloc(a, 8)
+let _w0 = mem_write8(raw, 72)
+let _w1 = mem_write8(raw + 1, 105)
+let enc = os_arena_alloc(a, 16)
+let dec = os_arena_alloc(a, 16)
+let hl = hex_encode(enc, raw, 2)
+print(hl)
+print(hex_is_valid(enc, hl))
+let dl = hex_decode(dec, enc, hl)
+print(dl)
+print(mem_read8(dec))
+let sp = os_arena_alloc(a, 8)
+let _s0 = mem_write8(sp, 97)
+let _s1 = mem_write8(sp + 1, 32)
+let _s2 = mem_write8(sp + 2, 98)
+let uenc = os_arena_alloc(a, 16)
+let udec = os_arena_alloc(a, 16)
+let ul = url_encode(uenc, sp, 3)
+print(ul)
+let udl = url_decode(udec, uenc, ul)
+print(udl)
+print(mem_read8(udec + 1))
+let cfg = os_arena_alloc(a, 16)
+let _c0 = mem_write8(cfg, 91)
+let _c1 = mem_write8(cfg + 1, 97)
+let _c2 = mem_write8(cfg + 2, 93)
+let _c3 = mem_write8(cfg + 3, 10)
+let _c4 = mem_write8(cfg + 4, 107)
+let _c5 = mem_write8(cfg + 5, 61)
+let _c6 = mem_write8(cfg + 6, 49)
+print(ini_count_sections(cfg, 7))
+print(ini_count_keys(cfg, 7))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step2_next_suite.ti" -o "$T/ti_step2_next_suite_elf"
+set +e
+sn_out="$("$T/ti_step2_next_suite_elf")"
+sn_rc=$?
+set -e
+if [ "$sn_rc" -ne 0 ]; then
+    echo "FAIL: ti_step2_next_suite_elf exited $sn_rc (stdout: '$sn_out')"
+    exit 1
+fi
+printf '%s\n' "$sn_out" | tr '\n' ' ' | grep -q "4 1 2 72 5 3 32 1 1"
+echo "  PASS (std_hex, std_url, std_ini)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

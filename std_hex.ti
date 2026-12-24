@@ -1,0 +1,70 @@
+// std_hex.ti — Freestanding hex codec & validation helpers (zero libc, IR-safe arithmetic)
+
+fn hex_is_digit(b: int) -> int {
+    if b >= 48 and b <= 57 { return 1 }
+    if b >= 65 and b <= 70 { return 1 }
+    if b >= 97 and b <= 102 { return 1 }
+    return 0
+}
+
+fn hex_nibble(b: int) -> int {
+    if b >= 48 and b <= 57 { return b - 48 }
+    if b >= 65 and b <= 70 { return b - 55 }
+    if b >= 97 and b <= 102 { return b - 87 }
+    return 0 - 1
+}
+
+fn hex_to_char(v: int) -> int {
+    let x = v % 16
+    if x < 10 { return 48 + x }
+    return 87 + x
+}
+
+fn hex_to_char_upper(v: int) -> int {
+    let x = v % 16
+    if x < 10 { return 48 + x }
+    return 55 + x
+}
+
+fn hex_is_valid(ptr: int, n: int) -> int {
+    if n < 0 or (n % 2) != 0 { return 0 }
+    let mut i = 0
+    while i < n {
+        let b = mem_read8(ptr + i)
+        if hex_is_digit(b) == 0 { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn hex_encode(dst: int, src: int, n: int) -> int {
+    let mut i = 0
+    let mut o = 0
+    while i < n {
+        let b = mem_read8(src + i)
+        let hi = hex_to_char(b / 16)
+        let lo = hex_to_char(b % 16)
+        let _w0 = mem_write8(dst + o, hi)
+        let _w1 = mem_write8(dst + o + 1, lo)
+        i = i + 1
+        o = o + 2
+    }
+    return o
+}
+
+fn hex_decode(dst: int, src: int, n: int) -> int {
+    if n < 0 or (n % 2) != 0 { return 0 - 1 }
+    let mut i = 0
+    let mut o = 0
+    while i < n {
+        let c0 = mem_read8(src + i)
+        let c1 = mem_read8(src + i + 1)
+        let hi = hex_nibble(c0)
+        let lo = hex_nibble(c1)
+        if hi < 0 or lo < 0 { return 0 - 1 }
+        let _w = mem_write8(dst + o, (hi * 16) + lo)
+        i = i + 2
+        o = o + 1
+    }
+    return o
+}

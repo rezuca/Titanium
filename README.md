@@ -109,3 +109,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_fmt.ti`: buffer-based integer, hex, binary, and repeat formatters.
 - `std_csv.ti`: RFC-4180 CSV row/field scanner and counter (quoted fields supported).
 - `std_base64.ti`: RFC 4648 Base64 encoder and decoder.
+- `std_hex.ti`: hex encoder, decoder, nibble conversion, and validator.
+- `std_url.ti`: percent-encoding/decoding and scheme/query/fragment scanners.
+- `std_ini.ti`: INI config section/key/comment scanners and counters.

@@ -24,7 +24,8 @@ fn crypto_fnv1a32(ptr: int, n: int) -> int {
     let mut h = 2166136261
     let mut i = 0
     while i < n {
-        h = crypto_xor_u32(h, mem_read8(ptr + i))
+        let b = mem_read8(ptr + i)
+        h = crypto_xor_u32(h, b)
         h = (h * 16777619) % 4294967296
         i = i + 1
     }
@@ -46,7 +47,8 @@ fn crypto_crc32_ieee(ptr: int, n: int) -> int {
     let mut crc = 4294967295
     let mut i = 0
     while i < n {
-        crc = crypto_xor_u32(crc, mem_read8(ptr + i))
+        let b = mem_read8(ptr + i)
+        crc = crypto_xor_u32(crc, b)
         let mut b = 0
         while b < 8 {
             if (crc % 2) != 0 {
