@@ -1,0 +1,47 @@
+// std_rect.ti — Freestanding 2D integer AABB rectangle geometry helpers (zero libc, IR-safe)
+
+fn rect_area(w: int, h: int) -> int {
+    if w <= 0 or h <= 0 { return 0 }
+    return w * h
+}
+
+fn rect_perim(w: int, h: int) -> int {
+    if w <= 0 or h <= 0 { return 0 }
+    return 2 * (w + h)
+}
+
+fn rect_contains(x: int, y: int, w: int, h: int, px: int, py: int) -> int {
+    if w <= 0 or h <= 0 { return 0 }
+    if px >= x and px < (x + w) and py >= y and py < (y + h) { return 1 }
+    return 0
+}
+
+fn rect_clamp_x(x: int, w: int, px: int) -> int {
+    if w <= 0 { return x }
+    if px < x { return x }
+    let hi = x + w - 1
+    if px > hi { return hi }
+    return px
+}
+
+fn rect_clamp_y(y: int, h: int, py: int) -> int {
+    if h <= 0 { return y }
+    if py < y { return y }
+    let hi = y + h - 1
+    if py > hi { return hi }
+    return py
+}
+
+fn rect_overlaps_1d(a0: int, a1: int, b0: int, b1: int) -> int {
+    if a0 < b1 and b0 < a1 { return 1 }
+    return 0
+}
+
+fn rect_overlap_len(a0: int, a1: int, b0: int, b1: int) -> int {
+    let mut lo = a0
+    if b0 > lo { lo = b0 }
+    let mut hi = a1
+    if b1 < hi { hi = b1 }
+    if hi <= lo { return 0 }
+    return hi - lo
+}

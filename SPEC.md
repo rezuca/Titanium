@@ -101,3 +101,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_heap.ti`: binary min-heap priority queue over `os_vec` (`push`, `pop`, `peek`, `build`, `is_valid`).
 - `std_rle.ti`: run-length encoding byte compression/decompression codec over caller buffers.
 - `std_uuid.ti`: RFC 4122 UUID validation, hex parse/format, version, nil check, and byte equality.
+- `std_crc16.ti`: CRC-16/CCITT-FALSE, CRC-16/Modbus, and RFC 1071 Internet checksum.
+- `std_color.ti`: 24-bit RGB packing, channel extract, luma, grayscale, invert, blend, and scale.
+- `std_rect.ti`: 2D integer AABB rectangle area, perimeter, contains, clamp, and 1D overlap helpers.

@@ -1053,4 +1053,51 @@ if ! printf '%s\n' "$s8_flat" | grep -q -- "1 1 1 3 3 6 6 6 66 1 1 4 0 36"; then
 fi
 echo "  PASS (std_heap, std_rle, std_uuid)"
 
+# Smoke test for std_crc16.ti, std_color.ti, std_rect.ti
+cat std_os.ti std_crc16.ti std_color.ti std_rect.ti > "$T/ti_step10_suite.ti"
+cat >> "$T/ti_step10_suite.ti" << 'TISRC'
+fn fill_123456789(p: int) -> int {
+    let _w0 = mem_write8(p + 0, 49)
+    let _w1 = mem_write8(p + 1, 50)
+    let _w2 = mem_write8(p + 2, 51)
+    let _w3 = mem_write8(p + 3, 52)
+    let _w4 = mem_write8(p + 4, 53)
+    let _w5 = mem_write8(p + 5, 54)
+    let _w6 = mem_write8(p + 6, 55)
+    let _w7 = mem_write8(p + 7, 56)
+    let _w8 = mem_write8(p + 8, 57)
+    return 9
+}
+let ar = os_arena_new(256)
+let p = os_arena_alloc(ar, 16)
+let _fp = fill_123456789(p)
+print(crc16_ccitt_false(p, 9))
+print(crc16_modbus(p, 9))
+let c = col_pack_rgb(255, 128, 0)
+print(c)
+print(col_r(c))
+print(col_g(c))
+print(col_b(c))
+print(col_luma(c))
+print(rect_area(10, 5))
+print(rect_perim(10, 5))
+print(rect_contains(0, 0, 10, 5, 4, 2))
+print(rect_overlap_len(0, 10, 6, 15))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step10_suite.ti" -o "$T/ti_step10_suite_elf"
+set +e
+s10_out="$("$T/ti_step10_suite_elf")"
+s10_rc=$?
+set -e
+if [ "$s10_rc" -ne 0 ]; then
+    echo "FAIL: ti_step10_suite_elf exited $s10_rc (stdout: '$s10_out')"
+    exit 1
+fi
+s10_flat="$(printf '%s\n' "$s10_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s10_flat" | grep -q -- "10673 19255 16744448 255 128 0 151 50 30 1 4"; then
+    echo "FAIL: ti_step10_suite_elf mismatch (expected '10673 19255 16744448 255 128 0 151 50 30 1 4', got '$s10_flat')"
+    exit 1
+fi
+echo "  PASS (std_crc16, std_color, std_rect)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

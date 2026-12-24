@@ -1,0 +1,61 @@
+// std_crc16.ti — Freestanding CRC-16 and RFC 1071 checksums (zero libc, IR-safe)
+
+fn crc16_ccitt_false(ptr: int, len: int) -> int {
+    let mut crc = 65535
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        let shifted = b * 256
+        crc = os_xor_u32(crc, shifted)
+        let mut bit = 0
+        while bit < 8 {
+            if crc >= 32768 {
+                crc = os_xor_u32((crc * 2) % 65536, 4129)
+            } else {
+                crc = (crc * 2) % 65536
+            }
+            bit = bit + 1
+        }
+        i = i + 1
+    }
+    return crc % 65536
+}
+
+fn crc16_modbus(ptr: int, len: int) -> int {
+    let mut crc = 65535
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        crc = os_xor_u32(crc, b)
+        let mut bit = 0
+        while bit < 8 {
+            if (crc % 2) == 1 {
+                crc = os_xor_u32(crc / 2, 40961)
+            } else {
+                crc = crc / 2
+            }
+            bit = bit + 1
+        }
+        i = i + 1
+    }
+    return crc % 65536
+}
+
+fn crc16_internet_sum(ptr: int, len: int) -> int {
+    let mut sum = 0
+    let mut i = 0
+    while (i + 1) < len {
+        let hi = mem_read8(ptr + i)
+        let lo = mem_read8(ptr + i + 1)
+        sum = sum + (hi * 256) + lo
+        i = i + 2
+    }
+    if i < len {
+        let tail = mem_read8(ptr + i)
+        sum = sum + (tail * 256)
+    }
+    while sum >= 65536 {
+        sum = (sum % 65536) + (sum / 65536)
+    }
+    return 65535 - sum
+}

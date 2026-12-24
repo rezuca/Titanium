@@ -1,0 +1,61 @@
+// std_color.ti — Freestanding 24-bit RGB color packing & blending helpers (zero libc, IR-safe)
+
+fn col_clamp8(x: int) -> int {
+    if x < 0 { return 0 }
+    if x > 255 { return 255 }
+    return x
+}
+
+fn col_pack_rgb(r: int, g: int, b: int) -> int {
+    let rc = col_clamp8(r)
+    let gc = col_clamp8(g)
+    let bc = col_clamp8(b)
+    return (rc * 65536) + (gc * 256) + bc
+}
+
+fn col_r(rgb: int) -> int {
+    return (rgb / 65536) % 256
+}
+
+fn col_g(rgb: int) -> int {
+    return (rgb / 256) % 256
+}
+
+fn col_b(rgb: int) -> int {
+    return rgb % 256
+}
+
+fn col_luma(rgb: int) -> int {
+    let r = col_r(rgb)
+    let g = col_g(rgb)
+    let b = col_b(rgb)
+    return ((r * 299) + (g * 587) + (b * 114)) / 1000
+}
+
+fn col_grayscale(rgb: int) -> int {
+    let y = col_luma(rgb)
+    return col_pack_rgb(y, y, y)
+}
+
+fn col_invert(rgb: int) -> int {
+    let r = 255 - col_r(rgb)
+    let g = 255 - col_g(rgb)
+    let b = 255 - col_b(rgb)
+    return col_pack_rgb(r, g, b)
+}
+
+fn col_blend(c1: int, c2: int, alpha_255: int) -> int {
+    let a = col_clamp8(alpha_255)
+    let inv = 255 - a
+    let r = ((col_r(c1) * inv) + (col_r(c2) * a)) / 255
+    let g = ((col_g(c1) * inv) + (col_g(c2) * a)) / 255
+    let b = ((col_b(c1) * inv) + (col_b(c2) * a)) / 255
+    return col_pack_rgb(r, g, b)
+}
+
+fn col_scale(rgb: int, pct: int) -> int {
+    let r = (col_r(rgb) * pct) / 100
+    let g = (col_g(rgb) * pct) / 100
+    let b = (col_b(rgb) * pct) / 100
+    return col_pack_rgb(r, g, b)
+}

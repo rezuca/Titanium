@@ -165,9 +165,9 @@ fn rv_u(imm20: int, rd: int, opcode: int) -> int {
     return (hi * 4096) + (rd * 128) + opcode
 }
 
-// Frame layout (2560 bytes off s0 = sp + 2048):
-//   r0..r255    -> slots 0..255   (offsets -2048 .. -8)
-//   local 0..63 -> slots 256..319 (offsets 0 .. +504)
+// Frame layout (4080 bytes off s0 = sp + 2048):
+//   r0..r255     -> slots 0..255   (offsets -2048 .. -8)
+//   local 0..253 -> slots 256..509 (offsets 0 .. +2024)
 fn slot_off(slot: int) -> int {
     return (slot - 256) * 8
 }
@@ -206,13 +206,13 @@ fn rv_prologue(c: Vec, cc: Vec) {
     emit_u32(c, cc, rv_s(24, 20, 2, 3))
     emit_u32(c, cc, rv_s(32, 21, 2, 3))
     emit_u32(c, cc, rv_i(-2048, 2, 0, 2, 19))    // addi sp, sp, -2048
-    emit_u32(c, cc, rv_i(-512, 2, 0, 2, 19))     // addi sp, sp, -512
+    emit_u32(c, cc, rv_i(-2032, 2, 0, 2, 19))    // addi sp, sp, -2032
     emit_u32(c, cc, rv_i(1024, 2, 0, 8, 19))     // addi s0, sp, 1024
-    emit_u32(c, cc, rv_i(1024, 8, 0, 8, 19))     // addi s0, s0, 1024
+    emit_u32(c, cc, rv_i(1008, 8, 0, 8, 19))     // addi s0, s0, 1008
 }
 
 fn rv_epilogue_ret(c: Vec, cc: Vec) {
-    emit_u32(c, cc, rv_i(512, 8, 0, 2, 19))      // addi sp, s0, 512
+    emit_u32(c, cc, rv_i(2032, 8, 0, 2, 19))     // addi sp, s0, 2032
     // Restore callee-saved s1..s5
     emit_u32(c, cc, rv_i(0, 2, 3, 9, 3))
     emit_u32(c, cc, rv_i(8, 2, 3, 18, 3))
@@ -506,7 +506,7 @@ fn compile_ir_pass(
     lbl_pos: Vec, fn_names: SVec, fn_pos: Vec, fn_cnt: Vec,
     print_int_pos: int
 ) -> int {
-    let mut var_names = new_sbuf(64)
+    let mut var_names = new_sbuf(254)
     let mut var_cnt = new_cnt()
     let reg_is_str = new_buf(256)
     let reg_str_off = new_buf(256)
@@ -661,7 +661,7 @@ fn compile_ir_pass(
             linear_scan_alloc(ir_op, ir_dst, ir_a, ir_b, i + 1, f_end, reg_map)
             cached_r = -1
             in_func = true
-            var_names = new_sbuf(64)
+            var_names = new_sbuf(254)
             var_cnt = new_cnt()
             cur_param_idx = 0
             let fc = vec_get(fn_cnt, 0)
