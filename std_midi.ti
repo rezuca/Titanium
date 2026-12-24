@@ -1,0 +1,56 @@
+// std_midi.ti — Freestanding integer MIDI note, rhythm, and interval helpers (zero libc, IR-safe)
+
+fn midi_is_valid(note: int) -> int {
+    if note >= 0 and note <= 127 { return 1 }
+    return 0
+}
+
+fn midi_note_class(note: int) -> int {
+    let mut r = note % 12
+    if r < 0 { r = r + 12 }
+    return r
+}
+
+fn midi_note_octave(note: int) -> int {
+    return (note / 12) - 1
+}
+
+fn midi_is_black(note: int) -> int {
+    let c = midi_note_class(note)
+    if c == 1 or c == 3 or c == 6 or c == 8 or c == 10 {
+        return 1
+    }
+    return 0
+}
+
+fn midi_transpose(note: int, semis: int) -> int {
+    let mut n = note + semis
+    if n < 0 { n = 0 }
+    if n > 127 { n = 127 }
+    return n
+}
+
+fn midi_vel_to_pct(vel: int) -> int {
+    let mut v = vel
+    if v < 0 { v = 0 }
+    if v > 127 { v = 127 }
+    return (v * 100) / 127
+}
+
+fn midi_bpm_to_ms(bpm: int) -> int {
+    if bpm <= 0 { return 0 }
+    return 60000 / bpm
+}
+
+fn midi_bpm_to_step_ms(bpm: int, div: int) -> int {
+    if bpm <= 0 or div <= 0 { return 0 }
+    return 60000 / (bpm * div)
+}
+
+fn midi_is_major_interval(semis: int) -> int {
+    let c = midi_note_class(semis)
+    if c == 0 or c == 2 or c == 4 or c == 5 or c == 7 or c == 9 or c == 11 {
+        return 1
+    }
+    return 0
+}

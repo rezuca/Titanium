@@ -1,0 +1,51 @@
+// std_canvas.ti — Freestanding integer viewport alignment, aspect-fit, and pixel offset helpers (zero libc, IR-safe)
+
+fn cv_align_start(outer: int, inner: int) -> int {
+    if outer < inner { return 0 }
+    return 0
+}
+
+fn cv_align_center(outer: int, inner: int) -> int {
+    return (outer - inner) / 2
+}
+
+fn cv_align_end(outer: int, inner: int) -> int {
+    return outer - inner
+}
+
+fn cv_fit_w(src_w: int, src_h: int, dst_w: int, dst_h: int) -> int {
+    if src_w <= 0 or src_h <= 0 or dst_w <= 0 or dst_h <= 0 { return 0 }
+    if (src_w * dst_h) >= (dst_w * src_h) {
+        return dst_w
+    }
+    return (src_w * dst_h) / src_h
+}
+
+fn cv_fit_h(src_w: int, src_h: int, dst_w: int, dst_h: int) -> int {
+    if src_w <= 0 or src_h <= 0 or dst_w <= 0 or dst_h <= 0 { return 0 }
+    if (src_w * dst_h) >= (dst_w * src_h) {
+        return (src_h * dst_w) / src_w
+    }
+    return dst_h
+}
+
+fn cv_scale_x(x: int, src_w: int, dst_w: int) -> int {
+    if src_w <= 0 { return 0 }
+    return (x * dst_w) / src_w
+}
+
+fn cv_scale_y(y: int, src_h: int, dst_h: int) -> int {
+    if src_h <= 0 { return 0 }
+    return (y * dst_h) / src_h
+}
+
+fn cv_px_offset(x: int, y: int, stride: int, bpp: int) -> int {
+    return (y * stride) + (x * bpp)
+}
+
+fn cv_clamp_coord(v: int, max_excl: int) -> int {
+    if max_excl <= 0 { return 0 }
+    if v < 0 { return 0 }
+    if v >= max_excl { return max_excl - 1 }
+    return v
+}

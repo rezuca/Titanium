@@ -1424,4 +1424,39 @@ if ! printf '%s\n' "$s18_flat" | grep -q -- "34 4 3 7 1 1 20 30 100 10 50 1 65 1
 fi
 echo "  PASS (std_grid, std_pid, std_ascii)"
 
+# Smoke test for std_midi.ti, std_canvas.ti, std_prob.ti
+cat std_os.ti std_midi.ti std_canvas.ti std_prob.ti > "$T/ti_step19_suite.ti"
+cat >> "$T/ti_step19_suite.ti" << 'TISRC'
+print(midi_note_octave(60))
+print(midi_note_class(61))
+print(midi_is_black(61))
+print(midi_bpm_to_ms(120))
+print(midi_bpm_to_step_ms(120, 4))
+print(cv_align_center(1000, 400))
+print(cv_fit_w(1600, 900, 800, 600))
+print(cv_fit_h(1600, 900, 800, 600))
+print(cv_px_offset(5, 10, 320, 4))
+print(pr_fact(6))
+print(pr_perm(5, 3))
+print(pr_comb(10, 3))
+print(pr_tri(10))
+print(pr_fib(10))
+print(pr_derange(4))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step19_suite.ti" -o "$T/ti_step19_suite_elf"
+set +e
+s19_out="$("$T/ti_step19_suite_elf")"
+s19_rc=$?
+set -e
+if [ "$s19_rc" -ne 0 ]; then
+    echo "FAIL: ti_step19_suite_elf exited $s19_rc (stdout: '$s19_out')"
+    exit 1
+fi
+s19_flat="$(printf '%s\n' "$s19_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s19_flat" | grep -q -- "4 1 1 500 125 300 800 450 3220 720 60 120 55 55 9"; then
+    echo "FAIL: ti_step19_suite_elf mismatch (expected '4 1 1 500 125 300 800 450 3220 720 60 120 55 55 9', got '$s19_flat')"
+    exit 1
+fi
+echo "  PASS (std_midi, std_canvas, std_prob)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
