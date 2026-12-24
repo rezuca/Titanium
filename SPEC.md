@@ -61,3 +61,16 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
   1. Stage-1 to Stage-2 self-hosted bootstrap (`sh build.sh`).
   2. Engine bytecode suite (`run_engine_tests.ti`) and native language suite (`run_tests.ti`).
   3. Differential verification, bit-for-bit reproducibility (x86-64, ARM64, RISC-V 64, `.wasm`), and toolchain smoke checks (`diff_test.sh`).
+
+## Toolchain Verification & Branch Folding
+- `ti-cli verify-manifest <manifest.receipt>` verifies all 6 targets emitted by `cross-all --receipt`.
+- `ti-cli inspect <bin>` detects binary format (`ELF64`, `WASM`, `Mach-O-64`, `PE32+`), byte size, and SHA-256.
+- `ti-cli check-all <dir>` runs static checks across every `.ti` file in a directory.
+- `opt_fold_branches` folds constant `JZ` branches into `JMP` or drops them before jump threading and label pruning.
+- `std_os.ti` provides 239 freestanding helpers (checksums, byte codecs, math, bit ops, memory, strings, vectors, arenas, Option/Result).
+
+## Freestanding Standard Library Modules
+- `std_utf8.ti`: UTF-8 validation, codepoint counting, decoding, boundary stepping, ASCII case folding.
+- `std_json.ti`: JSON whitespace, string/number scanning, boolean/null matching, bracket/brace pairing.
+- `std_toml.ti`: TOML comment/section/key-value scanning, boolean and integer parsing.
+- `std_crypto.ti`: FNV-1a 32, SDBM, CRC-32 IEEE, Adler-32, constant-time compare/select, XOR buffer, wipe.

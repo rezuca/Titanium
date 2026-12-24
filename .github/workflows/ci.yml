@@ -57,6 +57,9 @@ jobs:
           cp /tmp/ci_cross/app_macho /tmp/ci_cross/ci_cross.macho
           cp /tmp/ci_cross/app.exe /tmp/ci_cross/ci_cross.exe
           cat /tmp/ci_cross/manifest.receipt
+          ./bin/ti-cli verify-manifest /tmp/ci_cross/manifest.receipt
+          ./bin/ti-cli inspect /tmp/ci_cross/ci_cross.macho
+          ./bin/ti-cli inspect /tmp/ci_cross/ci_cross.exe
           test -s /tmp/ci_cross/ci_cross.macho && test -s /tmp/ci_cross/ci_cross.exe
           python3 - << 'PYEOF'
           import struct

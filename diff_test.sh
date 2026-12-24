@@ -462,7 +462,95 @@ rm -rf "$T/ti_cross_all"
 ./bin/ti-cli verify-receipt "$T/ti_sandbox_elf" "$T/ti_sandbox_elf.receipt" > /dev/null
 ./bin/ti-cli cross-all "$T/ti_pure_ok.ti" "$T/ti_cross_all" --receipt > /dev/null
 test -s "$T/ti_cross_all/manifest.receipt"
+./bin/ti-cli verify-manifest "$T/ti_cross_all/manifest.receipt" > /dev/null
+cp "$T/ti_cross_all/app.wasm" "$T/ti_cross_all/app.wasm.bak"
+printf "X" >> "$T/ti_cross_all/app.wasm"
+if ./bin/ti-cli verify-manifest "$T/ti_cross_all/manifest.receipt" > /dev/null 2>&1; then echo "FAIL: tampered manifest accepted"; exit 1; fi
+mv "$T/ti_cross_all/app.wasm.bak" "$T/ti_cross_all/app.wasm"
+./bin/ti-cli inspect "$T/ti_cross_all/app_x86_64" | grep -q "format=ELF64"
+./bin/ti-cli inspect "$T/ti_cross_all/app.wasm" | grep -q "format=WASM"
+./bin/ti-cli inspect "$T/ti_cross_all/app_macho" | grep -q "format=Mach-O-64"
+./bin/ti-cli inspect "$T/ti_cross_all/app.exe" | grep -q "format=PE32+"
 test -s "$T/ti_cross_all/app_x86_64" && test -s "$T/ti_cross_all/app_arm64" && test -s "$T/ti_cross_all/app_riscv64" && test -s "$T/ti_cross_all/app.wasm" && test -s "$T/ti_cross_all/app_macho" && test -s "$T/ti_cross_all/app.exe"
 echo "  PASS (opt_dce_funcs, --sandbox, --receipt, 6-target cross-all)"
+
+# Smoke test for 20 new std_os.ti checksum, codec, math, mem & vec helpers
+cat std_os.ti > "$T/ti_std_os_20more.ti"
+cat >> "$T/ti_std_os_20more.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let buf = os_arena_alloc(a, 8)
+let _w0 = mem_write8(buf, 65)
+let _w1 = mem_write8(buf + 1, 66)
+let _w2 = mem_write8(buf + 2, 65)
+let _w3 = mem_write8(buf + 3, 0)
+print(os_checksum16(buf, 3))
+print(os_mem_find_byte(buf, 3, 66))
+print(os_mem_count_byte(buf, 3, 65))
+let pk = os_pack_u16(18, 52)
+print(os_unpack_u16_lo(pk))
+print(os_unpack_u16_hi(pk))
+print(os_bswap16(4660))
+print(os_sum_sq(4))
+print(os_wrap_mod(0 - 1, 5))
+print(os_catalan_iter(4))
+print(os_collatz_steps(6))
+let v = os_vec_new(4)
+let _p0 = os_vec_push(v, 2)
+let _p1 = os_vec_push(v, 4)
+let _p2 = os_vec_push(v, 6)
+print(os_vec_range_sum(v, 1, 3))
+print(os_vec_prefix_sum_at(v, 1))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_std_os_20more.ti" -o "$T/ti_std_os_20more_elf"
+set +e
+m20_out="$("$T/ti_std_os_20more_elf")"
+m20_rc=$?
+set -e
+if [ "$m20_rc" -ne 0 ]; then
+    echo "FAIL: ti_std_os_20more_elf exited $m20_rc (stdout: '$m20_out')"
+    exit 1
+fi
+printf '%s\n' "$m20_out" | tr '\n' ' ' | grep -q "196 1 2 18 52 13330 30 4 14 8 10 6"
+echo "  PASS (20 new std_os.ti checksum/codec/math/vec helpers)"
+
+# Smoke test for std_utf8.ti, std_json.ti, std_toml.ti, std_crypto.ti
+cat std_os.ti std_utf8.ti std_json.ti std_toml.ti std_crypto.ti > "$T/ti_stdlib_suite.ti"
+cat >> "$T/ti_stdlib_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let u = os_arena_alloc(a, 8)
+let _u0 = mem_write8(u, 65)
+let _u1 = mem_write8(u + 1, 195)
+let _u2 = mem_write8(u + 2, 169)
+print(utf8_validate(u, 3))
+print(utf8_count_codepoints(u, 3))
+print(utf8_decode_at(u, 3, 1))
+let j = os_arena_alloc(a, 16)
+let _j0 = mem_write8(j, 34)
+let _j1 = mem_write8(j + 1, 104)
+let _j2 = mem_write8(j + 2, 105)
+let _j3 = mem_write8(j + 3, 34)
+print(json_scan_string(j, 4, 0))
+let t = os_arena_alloc(a, 16)
+let _t0 = mem_write8(t, 52)
+let _t1 = mem_write8(t + 1, 50)
+print(toml_parse_int(t, 2, 0))
+let x1 = os_arena_alloc(a, 8)
+let x2 = os_arena_alloc(a, 8)
+let _x0 = crypto_xor_buffer(x1, t, 2, 90)
+let _x1 = crypto_xor_buffer(x2, x1, 2, 90)
+print(crypto_ct_eq_bytes(t, x2, 2))
+print(crypto_adler32(t, 2) > 0)
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_stdlib_suite.ti" -o "$T/ti_stdlib_suite_elf"
+set +e
+sl_out="$("$T/ti_stdlib_suite_elf")"
+sl_rc=$?
+set -e
+if [ "$sl_rc" -ne 0 ]; then
+    echo "FAIL: ti_stdlib_suite_elf exited $sl_rc (stdout: '$sl_out')"
+    exit 1
+fi
+printf '%s\n' "$sl_out" | tr '\n' ' ' | grep -q "1 2 233 4 42 1 1"
+echo "  PASS (std_utf8, std_json, std_toml, std_crypto)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -90,3 +90,16 @@ Additional verified bare-metal ELF64 sizes:
 
 ## Author
 Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
+
+## Toolchain Verification & Branch Folding
+- `ti-cli verify-manifest <manifest.receipt>` verifies all 6 targets emitted by `cross-all --receipt`.
+- `ti-cli inspect <bin>` detects binary format (`ELF64`, `WASM`, `Mach-O-64`, `PE32+`), byte size, and SHA-256.
+- `ti-cli check-all <dir>` runs static checks across every `.ti` file in a directory.
+- `opt_fold_branches` folds constant `JZ` branches into `JMP` or drops them before jump threading and label pruning.
+- `std_os.ti` provides 239 freestanding helpers (checksums, byte codecs, math, bit ops, memory, strings, vectors, arenas, Option/Result).
+
+## Freestanding Standard Library Modules
+- `std_utf8.ti`: UTF-8 validation, codepoint counting, decoding, boundary stepping, ASCII case folding.
+- `std_json.ti`: JSON whitespace, string/number scanning, boolean/null matching, bracket/brace pairing.
+- `std_toml.ti`: TOML comment/section/key-value scanning, boolean and integer parsing.
+- `std_crypto.ti`: FNV-1a 32, SDBM, CRC-32 IEEE, Adler-32, constant-time compare/select, XOR buffer, wipe.

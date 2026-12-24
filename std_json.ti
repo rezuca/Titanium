@@ -1,0 +1,126 @@
+// std_json.ti — Freestanding JSON scanner & validator helpers (zero libc)
+
+fn json_is_ws(b: int) -> int {
+    if b == 32 or b == 9 or b == 10 or b == 13 { return 1 }
+    return 0
+}
+
+fn json_skip_ws(ptr: int, n: int, idx: int) -> int {
+    let mut i = idx
+    while i < n {
+        let b = mem_read8(ptr + i)
+        if json_is_ws(b) == 0 { break }
+        i = i + 1
+    }
+    return i
+}
+
+fn json_scan_string(ptr: int, n: int, start: int) -> int {
+    if start >= n or mem_read8(ptr + start) != 34 { return 0 - 1 }
+    let mut i = start + 1
+    while i < n {
+        let c = mem_read8(ptr + i)
+        if c == 92 {
+            i = i + 2
+        } else if c == 34 {
+            return i + 1
+        } else if c < 32 {
+            return 0 - 1
+        } else {
+            i = i + 1
+        }
+    }
+    return 0 - 1
+}
+
+fn json_scan_number(ptr: int, n: int, start: int) -> int {
+    let mut i = start
+    if i < n and mem_read8(ptr + i) == 45 { i = i + 1 }
+    let ds = i
+    while i < n {
+        let c = mem_read8(ptr + i)
+        if c >= 48 and c <= 57 { i = i + 1 }
+        else { break }
+    }
+    if i == ds { return 0 - 1 }
+    if i < n and mem_read8(ptr + i) == 46 {
+        i = i + 1
+        let fs = i
+        while i < n {
+            let c = mem_read8(ptr + i)
+            if c >= 48 and c <= 57 { i = i + 1 }
+            else { break }
+        }
+        if i == fs { return 0 - 1 }
+    }
+    return i
+}
+
+fn json_match_true(ptr: int, n: int, idx: int) -> int {
+    if idx + 4 > n { return 0 }
+    if mem_read8(ptr + idx) == 116 and mem_read8(ptr + idx + 1) == 114 and mem_read8(ptr + idx + 2) == 117 and mem_read8(ptr + idx + 3) == 101 {
+        return 1
+    }
+    return 0
+}
+
+fn json_match_false(ptr: int, n: int, idx: int) -> int {
+    if idx + 5 > n { return 0 }
+    if mem_read8(ptr + idx) == 102 and mem_read8(ptr + idx + 1) == 97 and mem_read8(ptr + idx + 2) == 108 and mem_read8(ptr + idx + 3) == 115 and mem_read8(ptr + idx + 4) == 101 {
+        return 1
+    }
+    return 0
+}
+
+fn json_match_null(ptr: int, n: int, idx: int) -> int {
+    if idx + 4 > n { return 0 }
+    if mem_read8(ptr + idx) == 110 and mem_read8(ptr + idx + 1) == 117 and mem_read8(ptr + idx + 2) == 108 and mem_read8(ptr + idx + 3) == 108 {
+        return 1
+    }
+    return 0
+}
+
+fn json_match_pair(ptr: int, n: int, start: int, open_b: int, close_b: int) -> int {
+    if start >= n or mem_read8(ptr + start) != open_b { return 0 - 1 }
+    let mut depth = 0
+    let mut i = start
+    while i < n {
+        let c = mem_read8(ptr + i)
+        if c == 34 {
+            let nxt = json_scan_string(ptr, n, i)
+            if nxt < 0 { return 0 - 1 }
+            i = nxt
+        } else if c == open_b {
+            depth = depth + 1
+            i = i + 1
+        } else if c == close_b {
+            depth = depth - 1
+            if depth == 0 { return i + 1 }
+            i = i + 1
+        } else {
+            i = i + 1
+        }
+    }
+    return 0 - 1
+}
+
+fn json_parse_int_at(ptr: int, n: int, start: int) -> int {
+    let mut i = start
+    let mut neg = 0
+    if i < n and mem_read8(ptr + i) == 45 {
+        neg = 1
+        i = i + 1
+    }
+    let mut val = 0
+    while i < n {
+        let c = mem_read8(ptr + i)
+        if c >= 48 and c <= 57 {
+            val = val * 10 + (c - 48)
+            i = i + 1
+        } else {
+            break
+        }
+    }
+    if neg == 1 { return 0 - val }
+    return val
+}
