@@ -23,20 +23,17 @@ fn pr_perm(n: int, k: int) -> int {
     return r
 }
 
-fn pr_comb_loop(n: int, k: int) -> int {
+fn pr_comb(n: int, k: int) -> int {
     let mut r = 1
     let mut i = 1
-    while i <= k {
-        r = (r * (n - k + i)) / i
+    let mut m = k
+    if n < 0 or k < 0 or k > n { return 0 }
+    if m > (n - m) { m = n - m }
+    while i <= m {
+        r = (r * (n - m + i)) / i
         i = i + 1
     }
     return r
-}
-
-fn pr_comb(n: int, k: int) -> int {
-    if n < 0 or k < 0 or k > n { return 0 }
-    if k > (n - k) { return pr_comb_loop(n, n - k) }
-    return pr_comb_loop(n, k)
 }
 
 fn pr_tri(n: int) -> int {
