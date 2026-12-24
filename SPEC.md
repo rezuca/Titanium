@@ -152,3 +152,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_tcp.ti`: TCP header flags (`FIN`/`SYN`/`RST`/`PSH`/`ACK`/`URG`), data offset, RFC 1982 seq wrap comparison, window scale, and MSS.
 - `std_fs_mode.ti`: magic-byte sniffers (`ELF`, `PNG`, `ZIP`, `PDF`, `WASM`, shebang), size units, and block count.
 - `std_signal.ti`: POSIX signal validation, fatal/uncatchable checks, and `waitpid` status decoding (`WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`).
+- `std_udp.ti`: UDP header/payload sizing, MTU payload, port class predicates, and 16-bit checksum carry fold.
+- `std_tar.ti`: POSIX ustar TAR 512-byte block/padding math, octal parsing, zero-block check, and entry type predicates.
+- `std_errno.ti`: Linux/POSIX `errno` classification (retryable, perm, not-found, io, invalid, net) and `-errno` syscall return decoding.

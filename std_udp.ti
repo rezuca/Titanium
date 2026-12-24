@@ -1,0 +1,49 @@
+// std_udp.ti — Freestanding UDP header, port class, and checksum-fold helpers (zero libc, IR-safe)
+
+fn udp_header_len() -> int {
+    return 8
+}
+
+fn udp_max_payload(mtu: int) -> int {
+    if mtu <= 28 { return 0 }
+    return mtu - 28
+}
+
+fn udp_is_valid_len(total_len: int) -> int {
+    if total_len >= 8 and total_len <= 65535 { return 1 }
+    return 0
+}
+
+fn udp_payload_len(total_len: int) -> int {
+    if total_len <= 8 { return 0 }
+    return total_len - 8
+}
+
+fn udp_is_well_known_port(port: int) -> int {
+    if port >= 1 and port <= 1023 { return 1 }
+    return 0
+}
+
+fn udp_is_registered_port(port: int) -> int {
+    if port >= 1024 and port <= 49151 { return 1 }
+    return 0
+}
+
+fn udp_is_ephemeral_port(port: int) -> int {
+    if port >= 49152 and port <= 65535 { return 1 }
+    return 0
+}
+
+fn udp_fold_sum(sum: int) -> int {
+    let mut s = sum
+    if s < 0 { return 0 }
+    while s >= 65536 {
+        s = (s % 65536) + (s / 65536)
+    }
+    return s
+}
+
+fn udp_is_dns_port(port: int) -> int {
+    if port == 53 { return 1 }
+    return 0
+}

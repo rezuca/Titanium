@@ -1724,4 +1724,45 @@ if ! printf '%s\n' "$s26_flat" | grep -q -- "1 1 0 20 1 1460 1 1 1 1 1 2 1 1 1 1
 fi
 echo "  PASS (std_tcp, std_fs_mode, std_signal)"
 
+# Smoke test for std_udp.ti, std_tar.ti, std_errno.ti
+cat std_os.ti std_udp.ti std_tar.ti std_errno.ti > "$T/ti_step27_suite.ti"
+cat >> "$T/ti_step27_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let oct = os_arena_alloc(a, 8)
+let o0 = mem_write8(oct + 0, 55)
+let o1 = mem_write8(oct + 1, 53)
+let o2 = mem_write8(oct + 2, 53)
+let o3 = mem_write8(oct + 3, 0)
+print(udp_max_payload(1500))
+print(udp_is_ephemeral_port(50000))
+print(udp_is_well_known_port(80))
+print(udp_fold_sum(74565))
+print(tar_blocks_for(600))
+print(tar_padded_size(600))
+print(tar_pad_len(600))
+print(tar_parse_octal(oct, 4))
+print(tar_is_dir_type(53))
+print(err_is_retryable(11))
+print(err_is_perm(13))
+print(err_is_not_found(2))
+print(err_is_net(111))
+print(err_from_syscall(-2))
+print(err_is_syscall_err(-22))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step27_suite.ti" -o "$T/ti_step27_suite_elf"
+set +e
+s27_out="$("$T/ti_step27_suite_elf")"
+s27_rc=$?
+set -e
+if [ "$s27_rc" -ne 0 ]; then
+    echo "FAIL: ti_step27_suite_elf exited $s27_rc (stdout: '$s27_out')"
+    exit 1
+fi
+s27_flat="$(printf '%s\n' "$s27_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s27_flat" | grep -q -- "1472 1 1 9030 2 1024 424 493 1 1 1 1 1 2 1"; then
+    echo "FAIL: ti_step27_suite_elf mismatch (expected '1472 1 1 9030 2 1024 424 493 1 1 1 1 1 2 1', got '$s27_flat')"
+    exit 1
+fi
+echo "  PASS (std_udp, std_tar, std_errno)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

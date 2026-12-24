@@ -1,0 +1,58 @@
+// std_tar.ti — Freestanding POSIX ustar TAR 512-byte block and octal helpers (zero libc, IR-safe)
+
+fn tar_block_size() -> int {
+    return 512
+}
+
+fn tar_blocks_for(size: int) -> int {
+    if size <= 0 { return 0 }
+    return ((size - 1) / 512) + 1
+}
+
+fn tar_padded_size(size: int) -> int {
+    return tar_blocks_for(size) * 512
+}
+
+fn tar_pad_len(size: int) -> int {
+    if size <= 0 { return 0 }
+    return tar_padded_size(size) - size
+}
+
+fn tar_is_octal_digit(c: int) -> int {
+    if c >= 48 and c <= 55 { return 1 }
+    return 0
+}
+
+fn tar_parse_octal(ptr: int, len: int) -> int {
+    let mut val = 0
+    let mut i = 0
+    while i < len {
+        let ch = mem_read8(ptr + i)
+        if ch == 0 { return val }
+        if tar_is_octal_digit(ch) == 1 {
+            val = (val * 8) + (ch - 48)
+        }
+        i = i + 1
+    }
+    return val
+}
+
+fn tar_is_zero_block(ptr: int) -> int {
+    let mut i = 0
+    while i < 512 {
+        let b = mem_read8(ptr + i)
+        if b != 0 { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn tar_is_regular_type(typeflag: int) -> int {
+    if typeflag == 0 or typeflag == 48 { return 1 }
+    return 0
+}
+
+fn tar_is_dir_type(typeflag: int) -> int {
+    if typeflag == 53 { return 1 }
+    return 0
+}

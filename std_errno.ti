@@ -1,0 +1,51 @@
+// std_errno.ti — Freestanding Linux/POSIX errno classification and syscall helpers (zero libc, IR-safe)
+
+fn err_is_ok(code: int) -> int {
+    if code == 0 { return 1 }
+    return 0
+}
+
+fn err_is_retryable(code: int) -> int {
+    if code == 4 or code == 11 or code == 16 or code == 110 { return 1 }
+    return 0
+}
+
+fn err_is_perm(code: int) -> int {
+    if code == 1 or code == 13 or code == 30 { return 1 }
+    return 0
+}
+
+fn err_is_not_found(code: int) -> int {
+    if code == 2 or code == 3 or code == 19 { return 1 }
+    return 0
+}
+
+fn err_is_io(code: int) -> int {
+    if code == 5 or code == 28 or code == 32 { return 1 }
+    return 0
+}
+
+fn err_is_invalid(code: int) -> int {
+    if code == 22 or code == 33 or code == 34 { return 1 }
+    return 0
+}
+
+fn err_is_net(code: int) -> int {
+    if code == 104 or code == 110 or code == 111 or code == 113 { return 1 }
+    return 0
+}
+
+fn err_negate(code: int) -> int {
+    if code <= 0 { return code }
+    return 0 - code
+}
+
+fn err_from_syscall(ret: int) -> int {
+    if ret < 0 and ret >= -4095 { return 0 - ret }
+    return 0
+}
+
+fn err_is_syscall_err(ret: int) -> int {
+    if ret < 0 and ret >= -4095 { return 1 }
+    return 0
+}
