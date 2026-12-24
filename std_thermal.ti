@@ -1,0 +1,57 @@
+// std_thermal.ti — Freestanding thermal hysteresis, fan curve, and battery power helpers (zero libc, IR-safe)
+
+fn th_c_to_mc(c: int) -> int {
+    return c * 1000
+}
+
+fn th_mc_to_c(mc: int) -> int {
+    return mc / 1000
+}
+
+fn th_is_overheat(temp_c: int, limit_c: int) -> int {
+    if temp_c >= limit_c { return 1 }
+    return 0
+}
+
+fn th_hysteresis_on(temp_c: int, high_c: int, low_c: int, cur_on: int) -> int {
+    if temp_c >= high_c { return 1 }
+    if temp_c <= low_c { return 0 }
+    if cur_on != 0 { return 1 }
+    return 0
+}
+
+fn th_fan_duty(temp_c: int, min_c: int, max_c: int) -> int {
+    if max_c <= min_c { return 100 }
+    if temp_c <= min_c { return 0 }
+    if temp_c >= max_c { return 100 }
+    return ((temp_c - min_c) * 100) / (max_c - min_c)
+}
+
+fn th_batt_pct(mv: int, empty_mv: int, full_mv: int) -> int {
+    if full_mv <= empty_mv { return 0 }
+    if mv <= empty_mv { return 0 }
+    if mv >= full_mv { return 100 }
+    return ((mv - empty_mv) * 100) / (full_mv - empty_mv)
+}
+
+fn th_batt_eta_min(cap_mah: int, pct: int, draw_ma: int) -> int {
+    let mut p = pct
+    if draw_ma <= 0 or cap_mah <= 0 { return 0 }
+    if p < 0 { p = 0 }
+    if p > 100 { p = 100 }
+    let rem_mah = (cap_mah * p) / 100
+    return (rem_mah * 60) / draw_ma
+}
+
+fn th_charge_eta_min(cap_mah: int, pct: int, charge_ma: int) -> int {
+    let mut p = pct
+    if charge_ma <= 0 or cap_mah <= 0 { return 0 }
+    if p < 0 { p = 0 }
+    if p > 100 { p = 100 }
+    let need_mah = (cap_mah * (100 - p)) / 100
+    return (need_mah * 60) / charge_ma
+}
+
+fn th_power_mw(mv: int, ma: int) -> int {
+    return (mv * ma) / 1000
+}

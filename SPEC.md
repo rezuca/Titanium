@@ -146,3 +146,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_geo.ti`: microdegree (`1e6`) lat/lon validation, wrap/clamp, bounding box, and approximate L1 distance in meters.
 - `std_expr.ti`: operator precedence, associativity, bracket matching, and safe integer RPN evaluation.
 - `std_cron.ti`: cron field validation (`min`/`hour`/`dom`/`month`/`dow`), wildcard/step/range matching, and weekday/weekend checks.
+- `std_dns.ti`: DNS label/name validation, compression-pointer offset, and header flags (`QR`, `OPCODE`, `TC`, `RD`, `RCODE`).
+- `std_thermal.ti`: Schmitt-trigger thermal hysteresis, linear fan curve, battery percent/ETA, charge ETA, and mW power helpers.
+- `std_paginate.ti`: pagination page count/slice bounds, prev/next checks, TUI viewport scroll offset, and scrollbar position.

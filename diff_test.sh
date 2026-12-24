@@ -1653,4 +1653,39 @@ if ! printf '%s\n' "$s24_flat" | grep -q -- "1 1 1 2220 1 2 3 1 42 5 1 1 0 1 1";
 fi
 echo "  PASS (std_geo, std_expr, std_cron)"
 
+# Smoke test for std_dns.ti, std_thermal.ti, std_paginate.ti
+cat std_os.ti std_dns.ti std_thermal.ti std_paginate.ti > "$T/ti_step25_suite.ti"
+cat >> "$T/ti_step25_suite.ti" << 'TISRC'
+print(dns_is_pointer_byte(192))
+print(dns_pointer_offset(192, 12))
+print(dns_flags_qr(33152))
+print(dns_flags_rd(33152))
+print(dns_flags_rcode(33155))
+print(th_hysteresis_on(65, 70, 55, 1))
+print(th_fan_duty(60, 40, 80))
+print(th_batt_pct(3700, 3200, 4200))
+print(th_batt_eta_min(5000, 50, 500))
+print(th_power_mw(3800, 2000))
+print(pg_total_pages(25, 10))
+print(pg_items_on_page(2, 10, 25))
+print(pg_has_next(1, 3))
+print(pg_scroll_offset(14, 0, 10))
+print(pg_scrollbar_pos(50, 100, 20))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step25_suite.ti" -o "$T/ti_step25_suite_elf"
+set +e
+s25_out="$("$T/ti_step25_suite_elf")"
+s25_rc=$?
+set -e
+if [ "$s25_rc" -ne 0 ]; then
+    echo "FAIL: ti_step25_suite_elf exited $s25_rc (stdout: '$s25_out')"
+    exit 1
+fi
+s25_flat="$(printf '%s\n' "$s25_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s25_flat" | grep -q -- "1 12 1 1 3 1 50 50 300 7600 3 5 1 5 10"; then
+    echo "FAIL: ti_step25_suite_elf mismatch (expected '1 12 1 1 3 1 50 50 300 7600 3 5 1 5 10', got '$s25_flat')"
+    exit 1
+fi
+echo "  PASS (std_dns, std_thermal, std_paginate)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -1,0 +1,56 @@
+// std_paginate.ti — Freestanding pagination, viewport scroll, and scrollbar math (zero libc, IR-safe)
+
+fn pg_total_pages(total_items: int, page_size: int) -> int {
+    if total_items <= 0 or page_size <= 0 { return 0 }
+    return ((total_items - 1) / page_size) + 1
+}
+
+fn pg_clamp_page(page: int, total_pages: int) -> int {
+    if total_pages <= 0 { return 0 }
+    if page < 0 { return 0 }
+    if page >= total_pages { return total_pages - 1 }
+    return page
+}
+
+fn pg_offset(page: int, page_size: int) -> int {
+    if page <= 0 or page_size <= 0 { return 0 }
+    return page * page_size
+}
+
+fn pg_end_excl(page: int, page_size: int, total_items: int) -> int {
+    let start = pg_offset(page, page_size)
+    let end_i = start + page_size
+    if end_i > total_items { return total_items }
+    return end_i
+}
+
+fn pg_items_on_page(page: int, page_size: int, total_items: int) -> int {
+    let start = pg_offset(page, page_size)
+    let end_i = pg_end_excl(page, page_size, total_items)
+    if end_i <= start { return 0 }
+    return end_i - start
+}
+
+fn pg_has_prev(page: int) -> int {
+    if page > 0 { return 1 }
+    return 0
+}
+
+fn pg_has_next(page: int, total_pages: int) -> int {
+    if (page + 1) < total_pages { return 1 }
+    return 0
+}
+
+fn pg_scroll_offset(cursor: int, offset: int, height: int) -> int {
+    if height <= 0 { return 0 }
+    if cursor < offset { return cursor }
+    if cursor >= (offset + height) { return (cursor - height) + 1 }
+    return offset
+}
+
+fn pg_scrollbar_pos(offset: int, max_offset: int, track_len: int) -> int {
+    if max_offset <= 0 or track_len <= 0 { return 0 }
+    if offset <= 0 { return 0 }
+    if offset >= max_offset { return track_len }
+    return (offset * track_len) / max_offset
+}
