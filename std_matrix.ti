@@ -1,0 +1,149 @@
+// std_matrix.ti — Freestanding row-major integer matrix ops over os_vec (zero libc, IR-safe)
+
+fn mat_idx(cols: int, r: int, c: int) -> int {
+    return (r * cols) + c
+}
+
+fn mat_get(m: int, cols: int, r: int, c: int) -> int {
+    if cols <= 0 or r < 0 or c < 0 or c >= cols { return 0 }
+    let idx = mat_idx(cols, r, c)
+    if idx < 0 or idx >= os_vec_len(m) { return 0 }
+    return os_vec_get(m, idx)
+}
+
+fn mat_set(m: int, cols: int, r: int, c: int, val: int) -> int {
+    if cols <= 0 or r < 0 or c < 0 or c >= cols { return 0 }
+    let idx = mat_idx(cols, r, c)
+    if idx < 0 or idx >= os_vec_len(m) { return 0 }
+    return os_vec_set(m, idx, val)
+}
+
+fn mat_fill(m: int, rows: int, cols: int, val: int) -> int {
+    if rows <= 0 or cols <= 0 { return 0 }
+    let total = rows * cols
+    let n = os_vec_len(m)
+    let mut lim = total
+    if n < lim { lim = n }
+    let mut i = 0
+    while i < lim {
+        let _s = os_vec_set(m, i, val)
+        i = i + 1
+    }
+    return lim
+}
+
+fn mat_zero(m: int, rows: int, cols: int) -> int {
+    return mat_fill(m, rows, cols, 0)
+}
+
+fn mat_set_identity(m: int, n: int) -> int {
+    if n <= 0 { return 0 }
+    let _z = mat_zero(m, n, n)
+    let mut i = 0
+    while i < n {
+        let _s = mat_set(m, n, i, i, 1)
+        i = i + 1
+    }
+    return n
+}
+
+fn mat_trace(m: int, n: int) -> int {
+    if n <= 0 { return 0 }
+    let mut acc = 0
+    let mut i = 0
+    while i < n {
+        acc = acc + mat_get(m, n, i, i)
+        i = i + 1
+    }
+    return acc
+}
+
+fn mat_sum(m: int, rows: int, cols: int) -> int {
+    if rows <= 0 or cols <= 0 { return 0 }
+    let total = rows * cols
+    let n = os_vec_len(m)
+    let mut lim = total
+    if n < lim { lim = n }
+    let mut acc = 0
+    let mut i = 0
+    while i < lim {
+        acc = acc + os_vec_get(m, i)
+        i = i + 1
+    }
+    return acc
+}
+
+fn mat_add(a: int, b: int, out: int, rows: int, cols: int) -> int {
+    if rows <= 0 or cols <= 0 { return 0 }
+    let total = rows * cols
+    let mut i = 0
+    while i < total {
+        let va = os_vec_get(a, i)
+        let vb = os_vec_get(b, i)
+        let _s = os_vec_set(out, i, va + vb)
+        i = i + 1
+    }
+    return total
+}
+
+fn mat_sub(a: int, b: int, out: int, rows: int, cols: int) -> int {
+    if rows <= 0 or cols <= 0 { return 0 }
+    let total = rows * cols
+    let mut i = 0
+    while i < total {
+        let va = os_vec_get(a, i)
+        let vb = os_vec_get(b, i)
+        let _s = os_vec_set(out, i, va - vb)
+        i = i + 1
+    }
+    return total
+}
+
+fn mat_scale(m: int, out: int, rows: int, cols: int, k: int) -> int {
+    if rows <= 0 or cols <= 0 { return 0 }
+    let total = rows * cols
+    let mut i = 0
+    while i < total {
+        let v = os_vec_get(m, i)
+        let _s = os_vec_set(out, i, v * k)
+        i = i + 1
+    }
+    return total
+}
+
+fn mat_transpose(m: int, out: int, rows: int, cols: int) -> int {
+    if rows <= 0 or cols <= 0 { return 0 }
+    let mut r = 0
+    while r < rows {
+        let mut c = 0
+        while c < cols {
+            let v = mat_get(m, cols, r, c)
+            let _s = mat_set(out, rows, c, r, v)
+            c = c + 1
+        }
+        r = r + 1
+    }
+    return rows * cols
+}
+
+fn mat_mul(a: int, b: int, out: int, m_rows: int, k_dim: int, n_cols: int) -> int {
+    if m_rows <= 0 or k_dim <= 0 or n_cols <= 0 { return 0 }
+    let mut r = 0
+    while r < m_rows {
+        let mut c = 0
+        while c < n_cols {
+            let mut acc = 0
+            let mut k = 0
+            while k < k_dim {
+                let va = mat_get(a, k_dim, r, k)
+                let vb = mat_get(b, n_cols, k, c)
+                acc = acc + (va * vb)
+                k = k + 1
+            }
+            let _s = mat_set(out, n_cols, r, c, acc)
+            c = c + 1
+        }
+        r = r + 1
+    }
+    return m_rows * n_cols
+}

@@ -118,3 +118,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_bits.ti`: pure-arithmetic 32-bit bitwise ops (`and`, `or`, `xor`, `not`, shifts, rotates, popcount, clz, ctz).
 - `std_bitset.ti`: byte-backed bitset over caller buffer (`bs_set`, `bs_unset`, `bs_get`, `bs_toggle`, `bs_count`).
 - `std_stats.ti`: descriptive integer statistics over `os_vec` (sum, mean, min/max, range, variance, stddev, median, dot).
+- `std_sort.ti`: Shell, Comb, and Insertion sort, reverse, binary search, lower/upper bounds, and distinct count over `os_vec`.
+- `std_matrix.ti`: row-major integer matrix ops over `os_vec` (identity, trace, sum, add, sub, scale, transpose, mul).
+- `std_semver.ti`: SemVer parser, validator, prerelease check, comparator, and compatibility check.

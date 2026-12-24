@@ -765,4 +765,68 @@ fi
 printf '%s\n' "$s4_out" | tr '\n' ' ' | grep -q "8 14 6 3 3 48 1 0 2 1 20 5 6 5"
 echo "  PASS (std_bits, std_bitset, std_stats)"
 
+# Smoke test for std_sort.ti, std_matrix.ti, std_semver.ti
+cat std_os.ti std_sort.ti std_matrix.ti std_semver.ti > "$T/ti_step5_suite.ti"
+cat >> "$T/ti_step5_suite.ti" << 'TISRC'
+let sv = os_vec_new(6)
+let _sv0 = os_vec_push(sv, 9)
+let _sv1 = os_vec_push(sv, 3)
+let _sv2 = os_vec_push(sv, 7)
+let _sv3 = os_vec_push(sv, 3)
+let _sv4 = os_vec_push(sv, 1)
+let _sv5 = os_vec_push(sv, 5)
+let _ss = sort_shell(sv)
+print(sort_is_sorted(sv))
+print(sort_bsearch(sv, 7))
+print(sort_lower_bound(sv, 3))
+print(sort_upper_bound(sv, 3))
+print(sort_count_distinct_sorted(sv))
+let ma = os_vec_new(4)
+let _ma0 = os_vec_push(ma, 1)
+let _ma1 = os_vec_push(ma, 2)
+let _ma2 = os_vec_push(ma, 3)
+let _ma3 = os_vec_push(ma, 4)
+let mb = os_vec_new(4)
+let _mb0 = os_vec_push(mb, 5)
+let _mb1 = os_vec_push(mb, 6)
+let _mb2 = os_vec_push(mb, 7)
+let _mb3 = os_vec_push(mb, 8)
+let mc = os_vec_new(4)
+let _mc0 = os_vec_push(mc, 0)
+let _mc1 = os_vec_push(mc, 0)
+let _mc2 = os_vec_push(mc, 0)
+let _mc3 = os_vec_push(mc, 0)
+let _mm = mat_mul(ma, mb, mc, 2, 2, 2)
+print(mat_get(mc, 2, 0, 0))
+print(mat_trace(mc, 2))
+let ar = os_arena_new(256)
+let sa = os_arena_alloc(ar, 16)
+let _sa0 = mem_write8(sa + 0, 49)
+let _sa1 = mem_write8(sa + 1, 46)
+let _sa2 = mem_write8(sa + 2, 50)
+let _sa3 = mem_write8(sa + 3, 46)
+let _sa4 = mem_write8(sa + 4, 51)
+let sb = os_arena_alloc(ar, 16)
+let _sb0 = mem_write8(sb + 0, 49)
+let _sb1 = mem_write8(sb + 1, 46)
+let _sb2 = mem_write8(sb + 2, 52)
+let _sb3 = mem_write8(sb + 3, 46)
+let _sb4 = mem_write8(sb + 4, 48)
+print(sv_is_valid(sa, 5))
+print(sv_minor(sa, 5))
+print(sv_cmp(sa, 5, sb, 5))
+print(sv_is_compatible(sa, 5, sb, 5))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step5_suite.ti" -o "$T/ti_step5_suite_elf"
+set +e
+s5_out="$("$T/ti_step5_suite_elf")"
+s5_rc=$?
+set -e
+if [ "$s5_rc" -ne 0 ]; then
+    echo "FAIL: ti_step5_suite_elf exited $s5_rc (stdout: '$s5_out')"
+    exit 1
+fi
+printf '%s\n' "$s5_out" | tr '\n' ' ' | grep -q "1 4 1 3 5 19 69 1 2 -1 1"
+echo "  PASS (std_sort, std_matrix, std_semver)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

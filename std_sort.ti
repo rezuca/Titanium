@@ -1,0 +1,178 @@
+// std_sort.ti — Freestanding sorting and binary search helpers over os_vec (zero libc, IR-safe)
+
+fn sort_is_sorted(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 1 { return 1 }
+    let mut i = 1
+    while i < n {
+        let prev = os_vec_get(v, i - 1)
+        let curr = os_vec_get(v, i)
+        if curr < prev { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn sort_is_sorted_desc(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 1 { return 1 }
+    let mut i = 1
+    while i < n {
+        let prev = os_vec_get(v, i - 1)
+        let curr = os_vec_get(v, i)
+        if curr > prev { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn sort_swap(v: int, i: int, j: int) -> int {
+    if i == j { return 0 }
+    let tmp = os_vec_get(v, i)
+    let val = os_vec_get(v, j)
+    let _s1 = os_vec_set(v, i, val)
+    let _s2 = os_vec_set(v, j, tmp)
+    return 1
+}
+
+fn sort_reverse(v: int) -> int {
+    let n = os_vec_len(v)
+    let mut lo = 0
+    let mut hi = n - 1
+    while lo < hi {
+        let _sw = sort_swap(v, lo, hi)
+        lo = lo + 1
+        hi = hi - 1
+    }
+    return n
+}
+
+fn sort_insertion(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 1 { return n }
+    let mut i = 1
+    while i < n {
+        let key = os_vec_get(v, i)
+        let mut j = i - 1
+        while j >= 0 {
+            let cur = os_vec_get(v, j)
+            if cur > key {
+                let _s = os_vec_set(v, j + 1, cur)
+                j = j - 1
+            } else {
+                break
+            }
+        }
+        let _k = os_vec_set(v, j + 1, key)
+        i = i + 1
+    }
+    return n
+}
+
+fn sort_shell(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 1 { return n }
+    let mut gap = n / 2
+    while gap > 0 {
+        let mut i = gap
+        while i < n {
+            let tmp = os_vec_get(v, i)
+            let mut j = i
+            while j >= gap {
+                let prev = os_vec_get(v, j - gap)
+                if prev > tmp {
+                    let _s = os_vec_set(v, j, prev)
+                    j = j - gap
+                } else {
+                    break
+                }
+            }
+            let _k = os_vec_set(v, j, tmp)
+            i = i + 1
+        }
+        gap = gap / 2
+    }
+    return n
+}
+
+fn sort_comb(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 1 { return n }
+    let mut gap = n
+    let mut swapped = 1
+    while gap > 1 or swapped == 1 {
+        gap = (gap * 10) / 13
+        if gap < 1 { gap = 1 }
+        swapped = 0
+        let mut i = 0
+        while i + gap < n {
+            let a = os_vec_get(v, i)
+            let b = os_vec_get(v, i + gap)
+            if a > b {
+                let _s1 = os_vec_set(v, i, b)
+                let _s2 = os_vec_set(v, i + gap, a)
+                swapped = 1
+            }
+            i = i + 1
+        }
+    }
+    return n
+}
+
+fn sort_lower_bound(v: int, target: int) -> int {
+    let mut lo = 0
+    let mut hi = os_vec_len(v)
+    while lo < hi {
+        let mid = lo + ((hi - lo) / 2)
+        let cur = os_vec_get(v, mid)
+        if cur < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+fn sort_upper_bound(v: int, target: int) -> int {
+    let mut lo = 0
+    let mut hi = os_vec_len(v)
+    while lo < hi {
+        let mid = lo + ((hi - lo) / 2)
+        let cur = os_vec_get(v, mid)
+        if cur <= target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+fn sort_bsearch(v: int, target: int) -> int {
+    let n = os_vec_len(v)
+    let idx = sort_lower_bound(v, target)
+    if idx < n {
+        if os_vec_get(v, idx) == target {
+            return idx
+        }
+    }
+    return -1
+}
+
+fn sort_count_distinct_sorted(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 0 { return 0 }
+    let mut cnt = 1
+    let mut prev = os_vec_get(v, 0)
+    let mut i = 1
+    while i < n {
+        let cur = os_vec_get(v, i)
+        if cur != prev {
+            cnt = cnt + 1
+            prev = cur
+        }
+        i = i + 1
+    }
+    return cnt
+}
