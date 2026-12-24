@@ -1,0 +1,59 @@
+// std_ansi.ti — Freestanding terminal ANSI/VT100 color and layout helpers (zero libc, IR-safe)
+
+fn ansi_is_std_color(c: int) -> int {
+    if c >= 0 and c <= 15 { return 1 }
+    return 0
+}
+
+fn ansi_fg_code(c: int) -> int {
+    if c >= 0 and c <= 7 { return 30 + c }
+    if c >= 8 and c <= 15 { return 82 + c }
+    return 39
+}
+
+fn ansi_bg_code(c: int) -> int {
+    if c >= 0 and c <= 7 { return 40 + c }
+    if c >= 8 and c <= 15 { return 92 + c }
+    return 49
+}
+
+fn ansi_rgb_to_256(r: int, g: int, b: int) -> int {
+    let mut rc = r
+    let mut gc = g
+    let mut bc = b
+    if rc < 0 { rc = 0 }
+    if rc > 255 { rc = 255 }
+    if gc < 0 { gc = 0 }
+    if gc > 255 { gc = 255 }
+    if bc < 0 { bc = 0 }
+    if bc > 255 { bc = 255 }
+    let r6 = (rc * 5) / 255
+    let g6 = (gc * 5) / 255
+    let b6 = (bc * 5) / 255
+    return 16 + (36 * r6) + (6 * g6) + b6
+}
+
+fn ansi_gray_to_256(level: int) -> int {
+    let mut v = level
+    if v < 0 { v = 0 }
+    if v > 255 { v = 255 }
+    return 232 + ((v * 23) / 255)
+}
+
+fn ansi_clamp_coord(v: int) -> int {
+    if v < 1 { return 1 }
+    return v
+}
+
+fn ansi_pct_cols(pct: int, width: int) -> int {
+    let mut p = pct
+    if width <= 0 { return 0 }
+    if p < 0 { p = 0 }
+    if p > 100 { p = 100 }
+    return (p * width) / 100
+}
+
+fn ansi_is_csi_final(b: int) -> int {
+    if b >= 64 and b <= 126 { return 1 }
+    return 0
+}

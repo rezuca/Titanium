@@ -169,3 +169,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_log.ti`: structured log levels (`TRACE`..`FATAL`), emission filtering, rate-limit allow, and tag hashing.
 - `std_ip6.ti`: IPv6 hextet classification (link-local, unique-local, multicast, global unicast), prefix groups, and RFC 5952 zero-run helper.
 - `std_audio.ti`: integer PCM frame/buffer sizing, ms/frame conversion, stereo panning, mono fold, and s16 clip.
+- `std_http.ti`: HTTP status code classes (`1xx`..`5xx`), retryable/body/cacheable predicates.
+- `std_ansi.ti`: ANSI foreground/background SGR codes, RGB/gray to 256-color mapping, and progress-bar column math.
+- `std_mem_layout.ti`: alignment up/down, padding bytes, power-of-2 checks, and page count/span arithmetic.

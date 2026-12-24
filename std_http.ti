@@ -1,0 +1,57 @@
+// std_http.ti — Freestanding HTTP status code classification helpers (zero libc, IR-safe)
+
+fn http_is_info(code: int) -> int {
+    if code >= 100 and code <= 199 { return 1 }
+    return 0
+}
+
+fn http_is_ok(code: int) -> int {
+    if code >= 200 and code <= 299 { return 1 }
+    return 0
+}
+
+fn http_is_redirect(code: int) -> int {
+    if code >= 300 and code <= 399 { return 1 }
+    return 0
+}
+
+fn http_is_client_err(code: int) -> int {
+    if code >= 400 and code <= 499 { return 1 }
+    return 0
+}
+
+fn http_is_server_err(code: int) -> int {
+    if code >= 500 and code <= 599 { return 1 }
+    return 0
+}
+
+fn http_is_err(code: int) -> int {
+    if code >= 400 and code <= 599 { return 1 }
+    return 0
+}
+
+fn http_is_retryable(code: int) -> int {
+    if code == 408 or code == 429 or code == 500 or code == 502 or code == 503 or code == 504 {
+        return 1
+    }
+    return 0
+}
+
+fn http_is_valid_status(code: int) -> int {
+    if code >= 100 and code <= 599 { return 1 }
+    return 0
+}
+
+fn http_has_body(code: int) -> int {
+    if http_is_info(code) == 1 or code == 204 or code == 304 {
+        return 0
+    }
+    return 1
+}
+
+fn http_is_cacheable(code: int) -> int {
+    if code == 200 or code == 203 or code == 204 or code == 206 or code == 300 or code == 301 or code == 404 or code == 410 {
+        return 1
+    }
+    return 0
+}

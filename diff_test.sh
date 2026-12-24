@@ -1583,4 +1583,39 @@ if ! printf '%s\n' "$s22_flat" | grep -q -- "1 87 1 5863842 1 1 1 1 4 254 128 4 
 fi
 echo "  PASS (std_log, std_ip6, std_audio)"
 
+# Smoke test for std_http.ti, std_ansi.ti, std_mem_layout.ti
+cat std_os.ti std_http.ti std_ansi.ti std_mem_layout.ti > "$T/ti_step23_suite.ti"
+cat >> "$T/ti_step23_suite.ti" << 'TISRC'
+print(http_is_ok(201))
+print(http_is_retryable(503))
+print(http_has_body(204))
+print(http_is_cacheable(301))
+print(ansi_fg_code(1))
+print(ansi_fg_code(10))
+print(ansi_rgb_to_256(255, 0, 0))
+print(ansi_gray_to_256(128))
+print(ansi_pct_cols(50, 40))
+print(ml_align_up(13, 8))
+print(ml_pad_bytes(13, 8))
+print(ml_page_count(5000, 4096))
+print(ml_is_pow2(64))
+print(ml_next_pow2(100))
+print(ml_span_pages(4090, 20, 4096))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step23_suite.ti" -o "$T/ti_step23_suite_elf"
+set +e
+s23_out="$("$T/ti_step23_suite_elf")"
+s23_rc=$?
+set -e
+if [ "$s23_rc" -ne 0 ]; then
+    echo "FAIL: ti_step23_suite_elf exited $s23_rc (stdout: '$s23_out')"
+    exit 1
+fi
+s23_flat="$(printf '%s\n' "$s23_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s23_flat" | grep -q -- "1 1 0 1 31 92 196 243 20 16 3 2 1 128 2"; then
+    echo "FAIL: ti_step23_suite_elf mismatch (expected '1 1 0 1 31 92 196 243 20 16 3 2 1 128 2', got '$s23_flat')"
+    exit 1
+fi
+echo "  PASS (std_http, std_ansi, std_mem_layout)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

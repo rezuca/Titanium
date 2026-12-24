@@ -1,0 +1,70 @@
+// std_mem_layout.ti — Freestanding memory alignment, padding, and paging math (zero libc, IR-safe)
+
+fn ml_align_up(size: int, align: int) -> int {
+    if align <= 1 { return size }
+    let rem = size % align
+    if rem == 0 { return size }
+    if rem < 0 { return size - rem }
+    return size + (align - rem)
+}
+
+fn ml_align_down(size: int, align: int) -> int {
+    if align <= 1 { return size }
+    let rem = size % align
+    if rem < 0 { return size - rem - align }
+    return size - rem
+}
+
+fn ml_is_aligned(addr: int, align: int) -> int {
+    if align <= 1 { return 1 }
+    if (addr % align) == 0 { return 1 }
+    return 0
+}
+
+fn ml_pad_bytes(offset: int, align: int) -> int {
+    if align <= 1 { return 0 }
+    return ml_align_up(offset, align) - offset
+}
+
+fn ml_page_count(bytes: int, page_size: int) -> int {
+    if bytes <= 0 or page_size <= 0 { return 0 }
+    return ((bytes - 1) / page_size) + 1
+}
+
+fn ml_page_offset(addr: int, page_size: int) -> int {
+    if page_size <= 0 { return 0 }
+    let mut r = addr % page_size
+    if r < 0 { r = r + page_size }
+    return r
+}
+
+fn ml_page_index(addr: int, page_size: int) -> int {
+    if page_size <= 0 { return 0 }
+    return addr / page_size
+}
+
+fn ml_is_pow2(n: int) -> int {
+    let mut x = n
+    if x <= 0 { return 0 }
+    while x > 1 {
+        if (x % 2) != 0 { return 0 }
+        x = x / 2
+    }
+    return 1
+}
+
+fn ml_next_pow2(n: int) -> int {
+    let mut p = 1
+    if n <= 1 { return 1 }
+    while p < n {
+        p = p * 2
+    }
+    return p
+}
+
+fn ml_span_pages(start: int, len: int, page_size: int) -> int {
+    if len <= 0 or page_size <= 0 { return 0 }
+    let first = ml_page_index(start, page_size)
+    let last = ml_page_index(start + len - 1, page_size)
+    return (last - first) + 1
+}
