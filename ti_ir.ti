@@ -192,13 +192,24 @@ fn parse_primary(tk_k: Vec, tk_t: SVec, tk_l: Vec, pos_b: Vec, nk: Vec, nval: Ve
         let mut g_off = p + 1
         if g_off < tlen and svec_get(tk_t, g_off) == "<" {
             let mut gd = 1
+            let mut g_ok = 1
             g_off += 1
-            while g_off < tlen and gd > 0 {
+            while g_off < tlen and gd > 0 and g_ok == 1 {
                 let gt = svec_get(tk_t, g_off)
-                if gt == "<" { gd += 1 }
-                else if gt == ">" { gd -= 1 }
+                let gk = vec_get(tk_k, g_off)
+                let gl = vec_get(tk_l, g_off)
+                if gl != ln or gk == 2 or gk == 3 {
+                    g_ok = 0
+                } else if gt == "{" or gt == "}" or gt == ";" or gt == "=" or gt == "or" or gt == "and" or gt == "let" or gt == "if" or gt == "while" or gt == "return" {
+                    g_ok = 0
+                } else if gt == "<" {
+                    gd += 1
+                } else if gt == ">" {
+                    gd -= 1
+                }
                 g_off += 1
             }
+            if g_ok == 0 or gd != 0 { g_off = p + 1 }
         }
         if g_off < tlen and svec_get(tk_t, g_off) == "(" {
             if g_off > p + 1 { vec_set(pos_b, 0, g_off + 1) } else { vec_set(pos_b, 0, p + 2) }
