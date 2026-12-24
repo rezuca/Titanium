@@ -143,3 +143,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_http.ti`: HTTP status code classes (`1xx`..`5xx`), retryable/body/cacheable predicates.
 - `std_ansi.ti`: ANSI foreground/background SGR codes, RGB/gray to 256-color mapping, and progress-bar column math.
 - `std_mem_layout.ti`: alignment up/down, padding bytes, power-of-2 checks, and page count/span arithmetic.
+- `std_geo.ti`: microdegree (`1e6`) lat/lon validation, wrap/clamp, bounding box, and approximate L1 distance in meters.
+- `std_expr.ti`: operator precedence, associativity, bracket matching, and safe integer RPN evaluation.
+- `std_cron.ti`: cron field validation (`min`/`hour`/`dom`/`month`/`dow`), wildcard/step/range matching, and weekday/weekend checks.

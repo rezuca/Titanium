@@ -1,0 +1,52 @@
+// std_cron.ti — Freestanding cron field validation and matching helpers (zero libc, IR-safe)
+
+fn crn_in_range(val: int, lo: int, hi: int) -> int {
+    if val >= lo and val <= hi { return 1 }
+    return 0
+}
+
+fn crn_match_val(val: int, target: int) -> int {
+    if target == -1 { return 1 }
+    if val == target { return 1 }
+    return 0
+}
+
+fn crn_match_step(val: int, start: int, step: int) -> int {
+    if step <= 0 { return 0 }
+    if val < start { return 0 }
+    if ((val - start) % step) == 0 { return 1 }
+    return 0
+}
+
+fn crn_match_range(val: int, lo: int, hi: int) -> int {
+    return crn_in_range(val, lo, hi)
+}
+
+fn crn_is_valid_min(m: int) -> int {
+    return crn_in_range(m, 0, 59)
+}
+
+fn crn_is_valid_hour(h: int) -> int {
+    return crn_in_range(h, 0, 23)
+}
+
+fn crn_is_valid_dom(d: int) -> int {
+    return crn_in_range(d, 1, 31)
+}
+
+fn crn_is_valid_month(mo: int) -> int {
+    return crn_in_range(mo, 1, 12)
+}
+
+fn crn_is_valid_dow(dw: int) -> int {
+    return crn_in_range(dw, 0, 6)
+}
+
+fn crn_is_weekend(dw: int) -> int {
+    if dw == 0 or dw == 6 { return 1 }
+    return 0
+}
+
+fn crn_is_weekday(dw: int) -> int {
+    return crn_in_range(dw, 1, 5)
+}

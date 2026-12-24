@@ -1,0 +1,56 @@
+// std_expr.ti — Freestanding expression operator precedence, paren matching, and eval helpers (zero libc, IR-safe)
+
+fn exp_is_op(c: int) -> int {
+    if c == 43 or c == 45 or c == 42 or c == 47 or c == 37 or c == 94 {
+        return 1
+    }
+    return 0
+}
+
+fn exp_prec(c: int) -> int {
+    if c == 43 or c == 45 { return 1 }
+    if c == 42 or c == 47 or c == 37 { return 2 }
+    if c == 94 { return 3 }
+    return 0
+}
+
+fn exp_is_right_assoc(c: int) -> int {
+    if c == 94 { return 1 }
+    return 0
+}
+
+fn exp_is_lparen(c: int) -> int {
+    if c == 40 or c == 91 or c == 123 { return 1 }
+    return 0
+}
+
+fn exp_is_rparen(c: int) -> int {
+    if c == 41 or c == 93 or c == 125 { return 1 }
+    return 0
+}
+
+fn exp_parens_match(open_c: int, close_c: int) -> int {
+    if open_c == 40 and close_c == 41 { return 1 }
+    if open_c == 91 and close_c == 93 { return 1 }
+    if open_c == 123 and close_c == 125 { return 1 }
+    return 0
+}
+
+fn exp_apply_op(op: int, a: int, b: int) -> int {
+    if op == 43 { return a + b }
+    if op == 45 { return a - b }
+    if op == 42 { return a * b }
+    if op == 47 {
+        if b == 0 { return 0 }
+        return a / b
+    }
+    if op == 37 {
+        if b == 0 { return 0 }
+        return a % b
+    }
+    return 0
+}
+
+fn exp_eval_rpn2(a: int, b: int, op: int) -> int {
+    return exp_apply_op(op, a, b)
+}

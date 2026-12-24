@@ -1618,4 +1618,39 @@ if ! printf '%s\n' "$s23_flat" | grep -q -- "1 1 0 1 31 92 196 243 20 16 3 2 1 1
 fi
 echo "  PASS (std_http, std_ansi, std_mem_layout)"
 
+# Smoke test for std_geo.ti, std_expr.ti, std_cron.ti
+cat std_os.ti std_geo.ti std_expr.ti std_cron.ti > "$T/ti_step24_suite.ti"
+cat >> "$T/ti_step24_suite.ti" << 'TISRC'
+print(geo_is_valid_lat(26260000))
+print(geo_is_valid_lon(88170000))
+print(geo_in_bbox(26260000, 88170000, 20000000, 80000000, 30000000, 90000000))
+print(geo_dist_m_approx(0, 0, 10000, 10000))
+print(exp_prec(43))
+print(exp_prec(42))
+print(exp_prec(94))
+print(exp_parens_match(91, 93))
+print(exp_apply_op(42, 6, 7))
+print(exp_eval_rpn2(12, 7, 45))
+print(crn_match_val(30, -1))
+print(crn_match_step(15, 0, 5))
+print(crn_match_step(14, 0, 5))
+print(crn_is_weekend(6))
+print(crn_is_weekday(3))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step24_suite.ti" -o "$T/ti_step24_suite_elf"
+set +e
+s24_out="$("$T/ti_step24_suite_elf")"
+s24_rc=$?
+set -e
+if [ "$s24_rc" -ne 0 ]; then
+    echo "FAIL: ti_step24_suite_elf exited $s24_rc (stdout: '$s24_out')"
+    exit 1
+fi
+s24_flat="$(printf '%s\n' "$s24_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s24_flat" | grep -q -- "1 1 1 2220 1 2 3 1 42 5 1 1 0 1 1"; then
+    echo "FAIL: ti_step24_suite_elf mismatch (expected '1 1 1 2220 1 2 3 1 42 5 1 1 0 1 1', got '$s24_flat')"
+    exit 1
+fi
+echo "  PASS (std_geo, std_expr, std_cron)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
