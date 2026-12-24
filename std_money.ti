@@ -1,0 +1,51 @@
+// std_money.ti — Freestanding exact integer cent and basis-point finance math (zero libc, IR-safe)
+
+fn mon_abs(cents: int) -> int {
+    if cents < 0 { return 0 - cents }
+    return cents
+}
+
+fn mon_pct_of(amount: int, pct: int) -> int {
+    return (amount * pct) / 100
+}
+
+fn mon_bps_of(amount: int, bps: int) -> int {
+    return (amount * bps) / 10000
+}
+
+fn mon_add_tax_bps(amount: int, tax_bps: int) -> int {
+    return amount + mon_bps_of(amount, tax_bps)
+}
+
+fn mon_discount_bps(amount: int, disc_bps: int) -> int {
+    return amount - mon_bps_of(amount, disc_bps)
+}
+
+fn mon_split_share(total: int, parts: int) -> int {
+    if parts <= 0 { return 0 }
+    return total / parts
+}
+
+fn mon_split_rem(total: int, parts: int) -> int {
+    if parts <= 0 { return 0 }
+    return total % parts
+}
+
+fn mon_compound_step(principal: int, rate_bps: int) -> int {
+    return principal + mon_bps_of(principal, rate_bps)
+}
+
+fn mon_compound(principal: int, rate_bps: int, periods: int) -> int {
+    let mut p = principal
+    let mut i = 0
+    while i < periods {
+        p = mon_compound_step(p, rate_bps)
+        i = i + 1
+    }
+    return p
+}
+
+fn mon_is_balanced(debit: int, credit: int) -> int {
+    if debit == credit { return 1 }
+    return 0
+}

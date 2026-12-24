@@ -1,0 +1,91 @@
+// std_checksum.ti — Freestanding integer and buffer integrity checksums (zero libc, IR-safe)
+
+fn ck_sum8(ptr: int, len: int) -> int {
+    let mut s = 0
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        s = (s + b) % 256
+        i = i + 1
+    }
+    return s
+}
+
+fn ck_fletcher16(ptr: int, len: int) -> int {
+    let mut s1 = 0
+    let mut s2 = 0
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        s1 = (s1 + b) % 255
+        s2 = (s2 + s1) % 255
+        i = i + 1
+    }
+    return (s2 * 256) + s1
+}
+
+fn ck_fletcher32(ptr: int, len: int) -> int {
+    let mut s1 = 0
+    let mut s2 = 0
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        s1 = (s1 + b) % 65535
+        s2 = (s2 + s1) % 65535
+        i = i + 1
+    }
+    return (s2 * 65536) + s1
+}
+
+fn ck_digit_sum(n: int) -> int {
+    let mut x = n
+    if x < 0 { x = 0 - x }
+    let mut s = 0
+    while x > 0 {
+        s = s + (x % 10)
+        x = x / 10
+    }
+    return s
+}
+
+fn ck_luhn_sum(n: int) -> int {
+    let mut x = n
+    if x < 0 { x = 0 - x }
+    let mut s = 0
+    let mut dbl = 0
+    while x > 0 {
+        let mut d = x % 10
+        if dbl == 1 {
+            d = d * 2
+            if d > 9 { d = d - 9 }
+            dbl = 0
+        } else {
+            dbl = 1
+        }
+        s = s + d
+        x = x / 10
+    }
+    return s
+}
+
+fn ck_luhn_valid(n: int) -> int {
+    if n < 0 { return 0 }
+    if (ck_luhn_sum(n) % 10) == 0 { return 1 }
+    return 0
+}
+
+fn ck_luhn_digit(payload: int) -> int {
+    let s = ck_luhn_sum(payload * 10)
+    return (10 - (s % 10)) % 10
+}
+
+fn ck_mod97(n: int) -> int {
+    let mut r = n % 97
+    if r < 0 { r = r + 97 }
+    return r
+}
+
+fn ck_mod97_valid(n: int) -> int {
+    if ck_mod97(n) == 1 { return 1 }
+    return 0
+}

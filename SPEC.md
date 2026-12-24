@@ -119,3 +119,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_geom.ti`: 2D integer triangle area, orientation, segment containment, circle inclusion, and right-triangle checks.
 - `std_units.ti`: integer temperature, length, mass, binary data size, and degree normalization conversions.
 - `std_ease.ti`: `0..1000`-scaled integer easing curves, smoothstep, lerp, inverse-lerp, and range mapping.
+- `std_checksum.ti`: Fletcher-16/32, sum8, Luhn check digit/validation, digit sum, and mod-97 checks.
+- `std_money.ti`: exact integer cent/basis-point percentage, tax, discount, split, and compounding math.
+- `std_sched.ti`: exponential/linear backoff, interval ticks, token-bucket refill/take, and duty-cycle helpers.

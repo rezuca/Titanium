@@ -1313,4 +1313,45 @@ if ! printf '%s\n' "$s15_flat" | grep -q -- "12 1 1 1 1 212 100 4096 315 250 750
 fi
 echo "  PASS (std_geom, std_units, std_ease)"
 
+# Smoke test for std_checksum.ti, std_money.ti, std_sched.ti
+cat std_os.ti std_checksum.ti std_money.ti std_sched.ti > "$T/ti_step16_suite.ti"
+cat >> "$T/ti_step16_suite.ti" << 'TISRC'
+let a = os_arena_new(4096)
+let buf = os_arena_alloc(a, 16)
+let w0 = mem_write8(buf + 0, 97)
+let w1 = mem_write8(buf + 1, 98)
+let w2 = mem_write8(buf + 2, 99)
+let w3 = mem_write8(buf + 3, 100)
+let w4 = mem_write8(buf + 4, 101)
+print(ck_digit_sum(-9045))
+print(ck_luhn_digit(7992739871))
+print(ck_luhn_valid(79927398713))
+print(ck_fletcher16(buf, 5))
+print(ck_mod97_valid(98))
+print(mon_bps_of(10000, 1800))
+print(mon_add_tax_bps(1000, 500))
+print(mon_split_share(100, 3))
+print(mon_split_rem(100, 3))
+print(mon_compound(1000, 1000, 2))
+print(sch_backoff_exp(100, 3, 500))
+print(sch_next_tick(120, 50))
+print(sch_bucket_refill(2, 10, 500, 8))
+print(sch_duty_on_ms(1000, 25))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step16_suite.ti" -o "$T/ti_step16_suite_elf"
+set +e
+s16_out="$("$T/ti_step16_suite_elf")"
+s16_rc=$?
+set -e
+if [ "$s16_rc" -ne 0 ]; then
+    echo "FAIL: ti_step16_suite_elf exited $s16_rc (stdout: '$s16_out')"
+    exit 1
+fi
+s16_flat="$(printf '%s\n' "$s16_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s16_flat" | grep -q -- "18 3 1 51440 1 1800 1050 33 1 1210 500 150 6 250"; then
+    echo "FAIL: ti_step16_suite_elf mismatch (expected '18 3 1 51440 1 1800 1050 33 1 1210 500 150 6 250', got '$s16_flat')"
+    exit 1
+fi
+echo "  PASS (std_checksum, std_money, std_sched)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

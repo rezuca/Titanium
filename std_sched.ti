@@ -1,0 +1,72 @@
+// std_sched.ti — Freestanding scheduling, backoff, and token-bucket rate-limit helpers (zero libc, IR-safe)
+
+fn sch_backoff_exp(base_ms: int, attempt: int, cap_ms: int) -> int {
+    if base_ms <= 0 { return 0 }
+    let mut d = base_ms
+    let mut i = 0
+    while i < attempt {
+        if d >= cap_ms { return cap_ms }
+        d = d * 2
+        i = i + 1
+    }
+    if d > cap_ms { return cap_ms }
+    return d
+}
+
+fn sch_backoff_lin(base_ms: int, step_ms: int, attempt: int, cap_ms: int) -> int {
+    let mut d = base_ms + (step_ms * attempt)
+    if d < 0 { return 0 }
+    if d > cap_ms { return cap_ms }
+    return d
+}
+
+fn sch_interval_due(last_ms: int, now_ms: int, interval_ms: int) -> int {
+    if interval_ms <= 0 { return 1 }
+    if (now_ms - last_ms) >= interval_ms { return 1 }
+    return 0
+}
+
+fn sch_next_tick(now_ms: int, interval_ms: int) -> int {
+    if interval_ms <= 0 { return now_ms }
+    let rem = now_ms % interval_ms
+    if rem == 0 { return now_ms + interval_ms }
+    return now_ms + (interval_ms - rem)
+}
+
+fn sch_bucket_refill(tokens: int, cap: int, elapsed_ms: int, rate_per_s: int) -> int {
+    if elapsed_ms <= 0 or rate_per_s <= 0 {
+        if tokens > cap { return cap }
+        return tokens
+    }
+    let added = (elapsed_ms * rate_per_s) / 1000
+    let next = tokens + added
+    if next > cap { return cap }
+    return next
+}
+
+fn sch_bucket_can_take(tokens: int, cost: int) -> int {
+    if tokens >= cost { return 1 }
+    return 0
+}
+
+fn sch_bucket_take(tokens: int, cost: int) -> int {
+    if tokens < cost { return -1 }
+    return tokens - cost
+}
+
+fn sch_window_slot(now_ms: int, window_ms: int) -> int {
+    if window_ms <= 0 { return 0 }
+    return now_ms / window_ms
+}
+
+fn sch_is_in_window(ts: int, start_ts: int, end_ts: int) -> int {
+    if ts >= start_ts and ts <= end_ts { return 1 }
+    return 0
+}
+
+fn sch_duty_on_ms(period_ms: int, duty_pct: int) -> int {
+    let mut p = duty_pct
+    if p < 0 { p = 0 }
+    if p > 100 { p = 100 }
+    return (period_ms * p) / 100
+}
