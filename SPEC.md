@@ -98,3 +98,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_utf16.ti`: UTF-16LE read/write, surrogate checks, pair decoding, and codepoint counting.
 - `std_pool.ti`: O(1) fixed-block free-list slab allocator over caller memory.
 - `std_bloom.ti`: self-contained byte-backed double-hashed Bloom filter.
+- `std_heap.ti`: binary min-heap priority queue over `os_vec` (`push`, `pop`, `peek`, `build`, `is_valid`).
+- `std_rle.ti`: run-length encoding byte compression/decompression codec over caller buffers.
+- `std_uuid.ti`: RFC 4122 UUID validation, hex parse/format, version, nil check, and byte equality.

@@ -1,0 +1,82 @@
+// std_rle.ti — Freestanding Run-Length Encoding byte codec (zero libc, IR-safe)
+// Format: sequence of (count: 1..255, byte_val: 0..255) pairs.
+
+fn rle_encoded_size(src: int, len: int) -> int {
+    if len <= 0 { return 0 }
+    let mut i = 0
+    let mut out_len = 0
+    while i < len {
+        let cur = mem_read8(src + i)
+        let mut run = 1
+        while (i + run) < len and run < 255 {
+            let nx = mem_read8(src + i + run)
+            if nx == cur {
+                run = run + 1
+            } else {
+                break
+            }
+        }
+        out_len = out_len + 2
+        i = i + run
+    }
+    return out_len
+}
+
+fn rle_encode(src: int, len: int, dst: int, dst_cap: int) -> int {
+    if len <= 0 or dst_cap <= 0 { return 0 }
+    let mut i = 0
+    let mut w = 0
+    while i < len {
+        if (w + 2) > dst_cap { return -1 }
+        let cur = mem_read8(src + i)
+        let mut run = 1
+        while (i + run) < len and run < 255 {
+            let nx = mem_read8(src + i + run)
+            if nx == cur {
+                run = run + 1
+            } else {
+                break
+            }
+        }
+        let _w0 = mem_write8(dst + w, run)
+        let _w1 = mem_write8(dst + w + 1, cur)
+        w = w + 2
+        i = i + run
+    }
+    return w
+}
+
+fn rle_decoded_size(src: int, len: int) -> int {
+    if len <= 0 { return 0 }
+    if (len % 2) != 0 { return -1 }
+    let mut i = 0
+    let mut total = 0
+    while i < len {
+        let cnt = mem_read8(src + i)
+        if cnt <= 0 { return -1 }
+        total = total + cnt
+        i = i + 2
+    }
+    return total
+}
+
+fn rle_decode(src: int, len: int, dst: int, dst_cap: int) -> int {
+    if len <= 0 { return 0 }
+    if (len % 2) != 0 { return -1 }
+    let mut i = 0
+    let mut w = 0
+    while i < len {
+        let cnt = mem_read8(src + i)
+        let val = mem_read8(src + i + 1)
+        if cnt <= 0 { return -1 }
+        if (w + cnt) > dst_cap { return -1 }
+        let mut j = 0
+        while j < cnt {
+            let _wv = mem_write8(dst + w + j, val)
+            j = j + 1
+        }
+        w = w + cnt
+        i = i + 2
+    }
+    return w
+}

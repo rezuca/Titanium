@@ -947,4 +947,93 @@ if ! printf '%s\n' "$s7_flat" | grep -q -- "128512 2 65 2 2 1 1 1 1 0"; then
 fi
 echo "  PASS (std_utf16, std_pool, std_bloom)"
 
+# Smoke test for std_heap.ti, std_rle.ti, std_uuid.ti
+cat std_os.ti std_heap.ti std_rle.ti std_uuid.ti > "$T/ti_step8_suite.ti"
+cat >> "$T/ti_step8_suite.ti" << 'TISRC'
+let hv = os_vec_new(8)
+let _hp1 = heap_push(hv, 9)
+let _hp2 = heap_push(hv, 3)
+let _hp3 = heap_push(hv, 7)
+let _hp4 = heap_push(hv, 1)
+let _hp5 = heap_push(hv, 5)
+print(heap_is_valid(hv))
+print(heap_peek(hv))
+print(heap_pop(hv))
+print(heap_pop(hv))
+print(heap_len(hv))
+let ar = os_arena_new(1024)
+let rs = os_arena_alloc(ar, 16)
+let _r0 = mem_write8(rs + 0, 65)
+let _r1 = mem_write8(rs + 1, 65)
+let _r2 = mem_write8(rs + 2, 65)
+let _r3 = mem_write8(rs + 3, 66)
+let _r4 = mem_write8(rs + 4, 66)
+let _r5 = mem_write8(rs + 5, 67)
+let re = os_arena_alloc(ar, 16)
+let rd = os_arena_alloc(ar, 16)
+print(rle_encoded_size(rs, 6))
+print(rle_encode(rs, 6, re, 16))
+print(rle_decode(re, 6, rd, 16))
+print(mem_read8(rd + 3))
+let us = os_arena_alloc(ar, 48)
+let _ub0 = mem_write8(us + 0, 53)
+let _ub1 = mem_write8(us + 1, 53)
+let _ub2 = mem_write8(us + 2, 48)
+let _ub3 = mem_write8(us + 3, 101)
+let _ub4 = mem_write8(us + 4, 56)
+let _ub5 = mem_write8(us + 5, 52)
+let _ub6 = mem_write8(us + 6, 48)
+let _ub7 = mem_write8(us + 7, 48)
+let _ub8 = mem_write8(us + 8, 45)
+let _ub9 = mem_write8(us + 9, 101)
+let _ub10 = mem_write8(us + 10, 50)
+let _ub11 = mem_write8(us + 11, 57)
+let _ub12 = mem_write8(us + 12, 98)
+let _ub13 = mem_write8(us + 13, 45)
+let _ub14 = mem_write8(us + 14, 52)
+let _ub15 = mem_write8(us + 15, 49)
+let _ub16 = mem_write8(us + 16, 100)
+let _ub17 = mem_write8(us + 17, 52)
+let _ub18 = mem_write8(us + 18, 45)
+let _ub19 = mem_write8(us + 19, 97)
+let _ub20 = mem_write8(us + 20, 55)
+let _ub21 = mem_write8(us + 21, 49)
+let _ub22 = mem_write8(us + 22, 54)
+let _ub23 = mem_write8(us + 23, 45)
+let _ub24 = mem_write8(us + 24, 52)
+let _ub25 = mem_write8(us + 25, 52)
+let _ub26 = mem_write8(us + 26, 54)
+let _ub27 = mem_write8(us + 27, 54)
+let _ub28 = mem_write8(us + 28, 53)
+let _ub29 = mem_write8(us + 29, 53)
+let _ub30 = mem_write8(us + 30, 52)
+let _ub31 = mem_write8(us + 31, 52)
+let _ub32 = mem_write8(us + 32, 48)
+let _ub33 = mem_write8(us + 33, 48)
+let _ub34 = mem_write8(us + 34, 48)
+let _ub35 = mem_write8(us + 35, 48)
+let ub = os_arena_alloc(ar, 24)
+let uf = os_arena_alloc(ar, 48)
+print(uuid_is_valid_str(us, 36))
+print(uuid_parse(us, 36, ub))
+print(uuid_version(ub))
+print(uuid_is_nil(ub))
+print(uuid_format(ub, uf))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step8_suite.ti" -o "$T/ti_step8_suite_elf"
+set +e
+s8_out="$("$T/ti_step8_suite_elf")"
+s8_rc=$?
+set -e
+if [ "$s8_rc" -ne 0 ]; then
+    echo "FAIL: ti_step8_suite_elf exited $s8_rc (stdout: '$s8_out')"
+    exit 1
+fi
+s8_flat="$(printf '%s\n' "$s8_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s8_flat" | grep -q -- "1 1 1 3 3 6 6 6 66 1 1 4 0 36"; then
+    echo "FAIL: ti_step8_suite_elf mismatch (expected '1 1 1 3 3 6 6 6 66 1 1 4 0 36', got '$s8_flat')"
+    exit 1
+fi
+echo "  PASS (std_heap, std_rle, std_uuid)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

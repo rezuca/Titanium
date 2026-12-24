@@ -1,0 +1,104 @@
+// std_heap.ti — Freestanding binary min-heap (priority queue) over os_vec (zero libc, IR-safe)
+
+fn heap_len(v: int) -> int {
+    return os_vec_len(v)
+}
+
+fn heap_peek(v: int) -> int {
+    if os_vec_len(v) <= 0 { return 0 }
+    return os_vec_get(v, 0)
+}
+
+fn heap_sift_up(v: int, start_idx: int) -> int {
+    let mut i = start_idx
+    while i > 0 {
+        let parent = (i - 1) / 2
+        let cur = os_vec_get(v, i)
+        let pv = os_vec_get(v, parent)
+        if cur < pv {
+            let _s1 = os_vec_set(v, i, pv)
+            let _s2 = os_vec_set(v, parent, cur)
+            i = parent
+        } else {
+            break
+        }
+    }
+    return i
+}
+
+fn heap_sift_down(v: int, start_idx: int, n: int) -> int {
+    let mut i = start_idx
+    while 1 == 1 {
+        let left = (i * 2) + 1
+        let right = left + 1
+        let mut smallest = i
+        if left < n {
+            if os_vec_get(v, left) < os_vec_get(v, smallest) {
+                smallest = left
+            }
+        }
+        if right < n {
+            if os_vec_get(v, right) < os_vec_get(v, smallest) {
+                smallest = right
+            }
+        }
+        if smallest == i {
+            break
+        }
+        let a = os_vec_get(v, i)
+        let b = os_vec_get(v, smallest)
+        let _s1 = os_vec_set(v, i, b)
+        let _s2 = os_vec_set(v, smallest, a)
+        i = smallest
+    }
+    return i
+}
+
+fn heap_push(v: int, val: int) -> int {
+    let _p = os_vec_push(v, val)
+    let idx = os_vec_len(v) - 1
+    let _u = heap_sift_up(v, idx)
+    return os_vec_len(v)
+}
+
+fn heap_pop(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 0 { return 0 }
+    let top = os_vec_get(v, 0)
+    let last = os_vec_pop(v)
+    let rem = os_vec_len(v)
+    if rem > 0 {
+        let _s = os_vec_set(v, 0, last)
+        let _d = heap_sift_down(v, 0, rem)
+    }
+    return top
+}
+
+fn heap_build(v: int) -> int {
+    let n = os_vec_len(v)
+    if n <= 1 { return n }
+    let mut i = (n / 2) - 1
+    while i >= 0 {
+        let _d = heap_sift_down(v, i, n)
+        i = i - 1
+    }
+    return n
+}
+
+fn heap_is_valid(v: int) -> int {
+    let n = os_vec_len(v)
+    let mut i = 0
+    while i < n {
+        let left = (i * 2) + 1
+        let right = left + 1
+        let cur = os_vec_get(v, i)
+        if left < n {
+            if os_vec_get(v, left) < cur { return 0 }
+        }
+        if right < n {
+            if os_vec_get(v, right) < cur { return 0 }
+        }
+        i = i + 1
+    }
+    return 1
+}

@@ -1,0 +1,91 @@
+// std_uuid.ti — Freestanding UUID validation, parsing, version/variant, and formatting (zero libc, IR-safe)
+
+fn uuid_hex_val(ch: int) -> int {
+    if ch >= 48 and ch <= 57 { return ch - 48 }
+    if ch >= 97 and ch <= 102 { return ch - 87 }
+    if ch >= 65 and ch <= 70 { return ch - 55 }
+    return -1
+}
+
+fn uuid_hex_char(n: int) -> int {
+    let v = n % 16
+    if v < 10 { return 48 + v }
+    return 87 + v
+}
+
+fn uuid_is_valid_str(ptr: int, len: int) -> int {
+    if len != 36 { return 0 }
+    let mut i = 0
+    while i < 36 {
+        let ch = mem_read8(ptr + i)
+        if i == 8 or i == 13 or i == 18 or i == 23 {
+            if ch != 45 { return 0 }
+        } else {
+            if uuid_hex_val(ch) < 0 { return 0 }
+        }
+        i = i + 1
+    }
+    return 1
+}
+
+fn uuid_parse(ptr: int, len: int, out16: int) -> int {
+    if uuid_is_valid_str(ptr, len) == 0 { return 0 }
+    let mut i = 0
+    let mut o = 0
+    while i < 36 {
+        if i == 8 or i == 13 or i == 18 or i == 23 {
+            i = i + 1
+        } else {
+            let ch_hi = mem_read8(ptr + i)
+            let ch_lo = mem_read8(ptr + i + 1)
+            let hi = uuid_hex_val(ch_hi)
+            let lo = uuid_hex_val(ch_lo)
+            let _w = mem_write8(out16 + o, (hi * 16) + lo)
+            o = o + 1
+            i = i + 2
+        }
+    }
+    return 1
+}
+
+fn uuid_format(in16: int, out36: int) -> int {
+    let mut o = 0
+    let mut i = 0
+    while i < 16 {
+        if i == 4 or i == 6 or i == 8 or i == 10 {
+            let _wd = mem_write8(out36 + o, 45)
+            o = o + 1
+        }
+        let b = mem_read8(in16 + i)
+        let _w1 = mem_write8(out36 + o, uuid_hex_char(b / 16))
+        let _w2 = mem_write8(out36 + o + 1, uuid_hex_char(b % 16))
+        o = o + 2
+        i = i + 1
+    }
+    return 36
+}
+
+fn uuid_version(in16: int) -> int {
+    let b6 = mem_read8(in16 + 6)
+    return b6 / 16
+}
+
+fn uuid_is_nil(in16: int) -> int {
+    let mut i = 0
+    while i < 16 {
+        if mem_read8(in16 + i) != 0 { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn uuid_eq(a16: int, b16: int) -> int {
+    let mut i = 0
+    while i < 16 {
+        let ba = mem_read8(a16 + i)
+        let bb = mem_read8(b16 + i)
+        if ba != bb { return 0 }
+        i = i + 1
+    }
+    return 1
+}
