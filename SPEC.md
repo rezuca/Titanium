@@ -86,3 +86,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_math_fp.ti`: Q16.16 fixed-point arithmetic and integer Newton `fp_sqrt`.
 - `std_net.ti`: IPv4 packing, private/loopback checks, CIDR subnet matching, `htons`/`ntohs`, and IPv4 parsing.
 - `std_ring.ti`: zero-alloc fixed-capacity byte ring buffer FIFO.
+- `std_bits.ti`: pure-arithmetic 32-bit bitwise ops (`and`, `or`, `xor`, `not`, shifts, rotates, popcount, clz, ctz).
+- `std_bitset.ti`: byte-backed bitset over caller buffer (`bs_set`, `bs_unset`, `bs_get`, `bs_toggle`, `bs_count`).
+- `std_stats.ti`: descriptive integer statistics over `os_vec` (sum, mean, min/max, range, variance, stddev, median, dot).

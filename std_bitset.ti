@@ -1,0 +1,76 @@
+// std_bitset.ti — Freestanding byte-backed bitset over caller buffer (zero libc, IR-safe)
+
+fn bs_byte_len(num_bits: int) -> int {
+    if num_bits <= 0 { return 0 }
+    return (num_bits + 7) / 8
+}
+
+fn bs_pow2_8(idx: int) -> int {
+    let mut p = 1
+    let mut i = 0
+    while i < idx {
+        p = p * 2
+        i = i + 1
+    }
+    return p
+}
+
+fn bs_clear(ptr: int, num_bits: int) -> int {
+    let nbytes = bs_byte_len(num_bits)
+    let mut i = 0
+    while i < nbytes {
+        let _w = mem_write8(ptr + i, 0)
+        i = i + 1
+    }
+    return 0
+}
+
+fn bs_get(ptr: int, bit_idx: int) -> int {
+    if bit_idx < 0 { return 0 }
+    let byte_i = bit_idx / 8
+    let off = bit_idx % 8
+    let val = mem_read8(ptr + byte_i)
+    let mask = bs_pow2_8(off)
+    return (val / mask) % 2
+}
+
+fn bs_set(ptr: int, bit_idx: int) -> int {
+    if bit_idx < 0 { return 0 }
+    let byte_i = bit_idx / 8
+    let off = bit_idx % 8
+    let val = mem_read8(ptr + byte_i)
+    let mask = bs_pow2_8(off)
+    if ((val / mask) % 2) == 0 {
+        let _w = mem_write8(ptr + byte_i, val + mask)
+    }
+    return 1
+}
+
+fn bs_unset(ptr: int, bit_idx: int) -> int {
+    if bit_idx < 0 { return 0 }
+    let byte_i = bit_idx / 8
+    let off = bit_idx % 8
+    let val = mem_read8(ptr + byte_i)
+    let mask = bs_pow2_8(off)
+    if ((val / mask) % 2) == 1 {
+        let _w = mem_write8(ptr + byte_i, val - mask)
+    }
+    return 0
+}
+
+fn bs_toggle(ptr: int, bit_idx: int) -> int {
+    if bs_get(ptr, bit_idx) == 1 {
+        return bs_unset(ptr, bit_idx)
+    }
+    return bs_set(ptr, bit_idx)
+}
+
+fn bs_count(ptr: int, num_bits: int) -> int {
+    let mut cnt = 0
+    let mut i = 0
+    while i < num_bits {
+        cnt = cnt + bs_get(ptr, i)
+        i = i + 1
+    }
+    return cnt
+}

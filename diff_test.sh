@@ -724,4 +724,45 @@ fi
 printf '%s\n' "$s3_out" | tr '\n' ' ' | grep -q "12 3 1 1 10 1 2 11 11 22 1"
 echo "  PASS (std_math_fp, std_net, std_ring)"
 
+# Smoke test for std_bits.ti, std_bitset.ti, std_stats.ti
+cat std_os.ti std_bits.ti std_bitset.ti std_stats.ti > "$T/ti_step4_suite.ti"
+cat >> "$T/ti_step4_suite.ti" << 'TISRC'
+print(bits_and(12, 10))
+print(bits_or(12, 10))
+print(bits_xor(12, 10))
+print(bits_popcount32(13))
+print(bits_ctz32(40))
+print(bits_shl(3, 4))
+let ar = os_arena_new(4096)
+let bs = os_arena_alloc(ar, 16)
+let _bc = bs_clear(bs, 32)
+let _b1 = bs_set(bs, 3)
+let _b2 = bs_set(bs, 10)
+print(bs_get(bs, 3))
+print(bs_get(bs, 4))
+print(bs_count(bs, 32))
+let _bt = bs_toggle(bs, 3)
+print(bs_count(bs, 32))
+let v = os_vec_new(4)
+let _v0 = os_vec_push(v, 2)
+let _v1 = os_vec_push(v, 4)
+let _v2 = os_vec_push(v, 6)
+let _v3 = os_vec_push(v, 8)
+print(stats_sum(v))
+print(stats_mean(v))
+print(stats_range(v))
+print(stats_median_sorted(v))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step4_suite.ti" -o "$T/ti_step4_suite_elf"
+set +e
+s4_out="$("$T/ti_step4_suite_elf")"
+s4_rc=$?
+set -e
+if [ "$s4_rc" -ne 0 ]; then
+    echo "FAIL: ti_step4_suite_elf exited $s4_rc (stdout: '$s4_out')"
+    exit 1
+fi
+printf '%s\n' "$s4_out" | tr '\n' ' ' | grep -q "8 14 6 3 3 48 1 0 2 1 20 5 6 5"
+echo "  PASS (std_bits, std_bitset, std_stats)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

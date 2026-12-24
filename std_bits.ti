@@ -1,0 +1,133 @@
+// std_bits.ti — Freestanding 32-bit bitwise ops via pure arithmetic (zero libc, IR-safe)
+
+fn bits_norm32(x: int) -> int {
+    let mut r = x % 4294967296
+    if r < 0 { r = r + 4294967296 }
+    return r
+}
+
+fn bits_and(a: int, b: int) -> int {
+    let mut x = bits_norm32(a)
+    let mut y = bits_norm32(b)
+    let mut res = 0
+    let mut bit = 1
+    let mut i = 0
+    while i < 32 {
+        if (x % 2) == 1 and (y % 2) == 1 { res = res + bit }
+        x = x / 2
+        y = y / 2
+        bit = bit * 2
+        i = i + 1
+    }
+    return res
+}
+
+fn bits_or(a: int, b: int) -> int {
+    let mut x = bits_norm32(a)
+    let mut y = bits_norm32(b)
+    let mut res = 0
+    let mut bit = 1
+    let mut i = 0
+    while i < 32 {
+        if (x % 2) == 1 or (y % 2) == 1 { res = res + bit }
+        x = x / 2
+        y = y / 2
+        bit = bit * 2
+        i = i + 1
+    }
+    return res
+}
+
+fn bits_xor(a: int, b: int) -> int {
+    let mut x = bits_norm32(a)
+    let mut y = bits_norm32(b)
+    let mut res = 0
+    let mut bit = 1
+    let mut i = 0
+    while i < 32 {
+        if (x % 2) != (y % 2) { res = res + bit }
+        x = x / 2
+        y = y / 2
+        bit = bit * 2
+        i = i + 1
+    }
+    return res
+}
+
+fn bits_not(a: int) -> int {
+    return 4294967295 - bits_norm32(a)
+}
+
+fn bits_shl(a: int, shift: int) -> int {
+    if shift <= 0 { return bits_norm32(a) }
+    if shift >= 32 { return 0 }
+    let mut x = bits_norm32(a)
+    let mut i = 0
+    while i < shift {
+        x = (x * 2) % 4294967296
+        i = i + 1
+    }
+    return x
+}
+
+fn bits_shr(a: int, shift: int) -> int {
+    if shift <= 0 { return bits_norm32(a) }
+    if shift >= 32 { return 0 }
+    let mut x = bits_norm32(a)
+    let mut i = 0
+    while i < shift {
+        x = x / 2
+        i = i + 1
+    }
+    return x
+}
+
+fn bits_rotl32(a: int, shift: int) -> int {
+    let s = shift % 32
+    if s == 0 { return bits_norm32(a) }
+    let lo = bits_shl(a, s)
+    let hi = bits_shr(a, 32 - s)
+    return bits_or(lo, hi)
+}
+
+fn bits_rotr32(a: int, shift: int) -> int {
+    let s = shift % 32
+    if s == 0 { return bits_norm32(a) }
+    let lo = bits_shr(a, s)
+    let hi = bits_shl(a, 32 - s)
+    return bits_or(lo, hi)
+}
+
+fn bits_popcount32(a: int) -> int {
+    let mut x = bits_norm32(a)
+    let mut cnt = 0
+    while x > 0 {
+        if (x % 2) == 1 { cnt = cnt + 1 }
+        x = x / 2
+    }
+    return cnt
+}
+
+fn bits_clz32(a: int) -> int {
+    let x = bits_norm32(a)
+    if x == 0 { return 32 }
+    let mut bit = 2147483648
+    let mut cnt = 0
+    while bit > 0 {
+        if x >= bit { return cnt }
+        cnt = cnt + 1
+        bit = bit / 2
+    }
+    return 32
+}
+
+fn bits_ctz32(a: int) -> int {
+    let mut x = bits_norm32(a)
+    if x == 0 { return 32 }
+    let mut cnt = 0
+    while (x % 2) == 0 {
+        cnt = cnt + 1
+        x = x / 2
+    }
+    return cnt
+}
