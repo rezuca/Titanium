@@ -208,7 +208,7 @@ fn rv_prologue(c: Vec, cc: Vec) {
     emit_u32(c, cc, rv_i(-2048, 2, 0, 2, 19))    // addi sp, sp, -2048
     emit_u32(c, cc, rv_i(-2032, 2, 0, 2, 19))    // addi sp, sp, -2032
     emit_u32(c, cc, rv_i(1024, 2, 0, 8, 19))     // addi s0, sp, 1024
-    emit_u32(c, cc, rv_i(1008, 8, 0, 8, 19))     // addi s0, s0, 1008
+    emit_u32(c, cc, rv_i(1024, 8, 0, 8, 19))     // addi s0, s0, 1024
 }
 
 fn rv_epilogue_ret(c: Vec, cc: Vec) {
