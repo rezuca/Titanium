@@ -1,0 +1,56 @@
+// std_vec2.ti — Freestanding 2D integer vector geometry helpers (zero libc, IR-safe)
+
+fn v2_abs(x: int) -> int {
+    if x < 0 { return 0 - x }
+    return x
+}
+
+fn v2_dot(ax: int, ay: int, bx: int, by: int) -> int {
+    return (ax * bx) + (ay * by)
+}
+
+fn v2_cross(ax: int, ay: int, bx: int, by: int) -> int {
+    return (ax * by) - (ay * bx)
+}
+
+fn v2_len_sq(x: int, y: int) -> int {
+    return (x * x) + (y * y)
+}
+
+fn v2_dist_sq(ax: int, ay: int, bx: int, by: int) -> int {
+    let dx = bx - ax
+    let dy = by - ay
+    return (dx * dx) + (dy * dy)
+}
+
+fn v2_manhattan(ax: int, ay: int, bx: int, by: int) -> int {
+    return v2_abs(bx - ax) + v2_abs(by - ay)
+}
+
+fn v2_chebyshev(ax: int, ay: int, bx: int, by: int) -> int {
+    let dx = v2_abs(bx - ax)
+    let dy = v2_abs(by - ay)
+    if dx > dy { return dx }
+    return dy
+}
+
+fn v2_is_zero(x: int, y: int) -> int {
+    if x == 0 and y == 0 { return 1 }
+    return 0
+}
+
+fn v2_eq(ax: int, ay: int, bx: int, by: int) -> int {
+    if ax == bx and ay == by { return 1 }
+    return 0
+}
+
+fn v2_isqrt_floor(n: int) -> int {
+    if n <= 0 { return 0 }
+    let mut x = n
+    let mut y = (x + 1) / 2
+    while y < x {
+        x = y
+        y = (x + (n / x)) / 2
+    }
+    return x
+}

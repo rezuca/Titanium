@@ -1213,4 +1213,39 @@ if ! printf '%s\n' "$s12_flat" | grep -q -- "305419896 13330 13330 48271 1826057
 fi
 echo "  PASS (std_endian, std_rand, std_graph)"
 
+# Smoke test for std_vec2.ti, std_date.ti, std_rat.ti
+cat std_os.ti std_vec2.ti std_date.ti std_rat.ti > "$T/ti_step13_suite.ti"
+cat >> "$T/ti_step13_suite.ti" << 'TISRC'
+print(v2_dot(3, 4, 1, 2))
+print(v2_cross(3, 4, 2, 2))
+print(v2_len_sq(3, 4))
+print(v2_manhattan(0, 0, 3, 4))
+print(v2_isqrt_floor(30))
+print(date_is_leap(2024))
+print(date_day_of_year(2024, 2, 29))
+print(date_to_days(1970, 1, 1))
+print(date_to_days(2026, 12, 24))
+print(date_day_of_week(2026, 12, 24))
+print(rat_gcd(18, 24))
+print(rat_lcm(4, 6))
+print(rat_num_norm(4, 6))
+print(rat_den_norm(4, 6))
+print(rat_eq(2, 3, 4, 6))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step13_suite.ti" -o "$T/ti_step13_suite_elf"
+set +e
+s13_out="$("$T/ti_step13_suite_elf")"
+s13_rc=$?
+set -e
+if [ "$s13_rc" -ne 0 ]; then
+    echo "FAIL: ti_step13_suite_elf exited $s13_rc (stdout: '$s13_out')"
+    exit 1
+fi
+s13_flat="$(printf '%s\n' "$s13_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s13_flat" | grep -q -- "11 -2 25 7 5 1 60 0 20811 4 6 12 2 3 1"; then
+    echo "FAIL: ti_step13_suite_elf mismatch (expected '11 -2 25 7 5 1 60 0 20811 4 6 12 2 3 1', got '$s13_flat')"
+    exit 1
+fi
+echo "  PASS (std_vec2, std_date, std_rat)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

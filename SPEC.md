@@ -110,3 +110,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_endian.ti`: little-endian & big-endian `u16`/`u32` read/write and byte-swap helpers.
 - `std_rand.ti`: deterministic Park-Miller MINSTD PRNG over caller state cell.
 - `std_graph.ti`: adjacency-matrix graph helpers (`set_edge`, `get_edge`, `has_edge`, in/out degree) over `os_vec`.
+- `std_vec2.ti`: 2D integer vector dot, cross, squared length/distance, Manhattan, Chebyshev, and Newton `isqrt`.
+- `std_date.ti`: Gregorian leap year, month length, validation, day-of-year, Unix epoch days, and weekday.
+- `std_rat.ti`: exact integer GCD, LCM, rational normalization, comparison, and equality.

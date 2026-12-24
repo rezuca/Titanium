@@ -1,0 +1,56 @@
+// std_rat.ti — Freestanding exact rational arithmetic helpers (zero libc, IR-safe)
+
+fn rat_abs(x: int) -> int {
+    if x < 0 { return 0 - x }
+    return x
+}
+
+fn rat_gcd(a: int, b: int) -> int {
+    let mut x = rat_abs(a)
+    let mut y = rat_abs(b)
+    while y != 0 {
+        let t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+fn rat_lcm(a: int, b: int) -> int {
+    let g = rat_gcd(a, b)
+    if g == 0 { return 0 }
+    return rat_abs(a / g) * rat_abs(b)
+}
+
+fn rat_num_norm(num: int, den: int) -> int {
+    if den == 0 { return 0 }
+    let g = rat_gcd(num, den)
+    let mut n = num / g
+    if den < 0 { n = 0 - n }
+    return n
+}
+
+fn rat_den_norm(num: int, den: int) -> int {
+    if den == 0 { return 1 }
+    let g = rat_gcd(num, den)
+    let mut d = den / g
+    if d < 0 { d = 0 - d }
+    return d
+}
+
+fn rat_cmp(an: int, ad: int, bn: int, bd: int) -> int {
+    let n1 = rat_num_norm(an, ad)
+    let d1 = rat_den_norm(an, ad)
+    let n2 = rat_num_norm(bn, bd)
+    let d2 = rat_den_norm(bn, bd)
+    let lhs = n1 * d2
+    let rhs = n2 * d1
+    if lhs < rhs { return -1 }
+    if lhs > rhs { return 1 }
+    return 0
+}
+
+fn rat_eq(an: int, ad: int, bn: int, bd: int) -> int {
+    if rat_cmp(an, ad, bn, bd) == 0 { return 1 }
+    return 0
+}
