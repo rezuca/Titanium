@@ -543,7 +543,7 @@ fn compile_ir_pass(
     lbl_pos: Vec, fn_names: SVec, fn_pos: Vec, fn_cnt: Vec,
     print_int_pos: int
 ) -> int {
-    let mut var_names = new_sbuf(64)
+    let mut var_names = new_sbuf(256)
     let mut var_cnt = new_cnt()
     let reg_is_str = new_buf(256)
     let reg_str_off = new_buf(256)
@@ -562,7 +562,7 @@ fn compile_ir_pass(
     }
     linear_scan_alloc(ir_op, ir_dst, ir_a, ir_b, 0, top_end, reg_map)
 
-    x64_prologue(c, cc, 2560)
+    x64_prologue(c, cc, 4112)
 
     let mut i = 0
     while i < ir_cnt {
@@ -718,7 +718,7 @@ fn compile_ir_pass(
             linear_scan_alloc(ir_op, ir_dst, ir_a, ir_b, i + 1, f_end, reg_map)
             cached_r = -1
             in_func = true
-            var_names = new_sbuf(64)
+            var_names = new_sbuf(256)
             var_cnt = new_cnt()
             cur_param_idx = 0
             let fc = vec_get(fn_cnt, 0)
@@ -735,7 +735,7 @@ fn compile_ir_pass(
                 vec_set(fn_pos, fc, buf_len(cc))
                 vec_set(fn_cnt, 0, fc + 1)
             }
-            x64_prologue(c, cc, 2560)
+            x64_prologue(c, cc, 4112)
         } else if op == 23 {
             cached_r = -1
             if in_func {
