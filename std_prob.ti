@@ -25,12 +25,13 @@ fn pr_perm(n: int, k: int) -> int {
 
 fn pr_comb(n: int, k: int) -> int {
     if n < 0 or k < 0 or k > n { return 0 }
-    let mut kk = k
-    if kk > (n - kk) { kk = n - kk }
+    let mut k_eff = 0
+    k_eff = k
+    if k_eff > (n - k_eff) { k_eff = n - k_eff }
     let mut r = 1
     let mut i = 1
-    while i <= kk {
-        r = (r * (n - kk + i)) / i
+    while i <= k_eff {
+        r = (r * (n - k_eff + i)) / i
         i = i + 1
     }
     return r

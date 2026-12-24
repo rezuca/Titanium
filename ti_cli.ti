@@ -356,11 +356,17 @@ if args_len() < 2 {
             } else if !enforce_caps_if_manifest(cap_bin, bundled_src) {
                 exit(1)
             }
+            let tmp_log = tmp_tib + ".log"
             if fs_exists(tmp_tib) { fs_remove(tmp_tib) }
-            let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
+            if fs_exists(tmp_log) { fs_remove(tmp_log) }
+            let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > " + sh_quote(tmp_log) + " 2>&1")
             let mut build_ok = false
             if c_rc != 0 or !fs_exists(tmp_tib) {
                 print("titanium ir-build failed during IR emit (exit " + int_to_str(c_rc) + ")")
+                if fs_exists(tmp_log) {
+                    let lrc = shell("cat " + sh_quote(tmp_log))
+                    fs_remove(tmp_log)
+                }
             } else if arch == "x86_64" or arch == "amd64" {
                 let rc = shell(sh_quote(ir_x64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_p))
                 if rc != 0 { print("titanium ir-build --target x86_64 failed (exit " + int_to_str(rc) + ")") } else { build_ok = true }
@@ -405,11 +411,18 @@ if args_len() < 2 {
         let bundled_src = resolve_imports_if_needed(src, tdir)
         let mk_rc = shell("mkdir -p " + sh_quote(out_dir))
         if fs_exists(tmp_tib) { fs_remove(tmp_tib) }
-        let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > /dev/null")
+        let tmp_log = tmp_tib + ".log"
+        if fs_exists(tmp_log) { fs_remove(tmp_log) }
+        let c_rc = shell(sh_quote(engine) + " " + sh_quote(bundled_src) + " --emit-tib " + sh_quote(tmp_tib) + " > " + sh_quote(tmp_log) + " 2>&1")
         if c_rc != 0 or !fs_exists(tmp_tib) {
             print("titanium cross-all failed during IR emit (exit " + int_to_str(c_rc) + ")")
+            if fs_exists(tmp_log) {
+                let lrc = shell("cat " + sh_quote(tmp_log))
+                fs_remove(tmp_log)
+            }
             exit(1)
         }
+        if fs_exists(tmp_log) { fs_remove(tmp_log) }
         let r1 = shell(sh_quote(ir_x64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_x86_64"))
         let r2 = shell(sh_quote(ir_arm64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_arm64"))
         let r3 = shell(sh_quote(ir_rv64) + " " + sh_quote(tmp_tib) + " -o " + sh_quote(out_dir + "/app_riscv64"))
