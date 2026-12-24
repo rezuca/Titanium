@@ -116,3 +116,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_vec3.ti`: 3D integer vector dot, cross components, squared length/distance, and Manhattan distance.
 - `std_num.ti`: modular exponentiation, `6k+/-1` primality test, `next_prime`, and integer utilities.
 - `std_timer.ti`: monotonic timer deltas, expiry checks, and duration unit conversions.
+- `std_geom.ti`: 2D integer triangle area, orientation, segment containment, circle inclusion, and right-triangle checks.
+- `std_units.ti`: integer temperature, length, mass, binary data size, and degree normalization conversions.
+- `std_ease.ti`: `0..1000`-scaled integer easing curves, smoothstep, lerp, inverse-lerp, and range mapping.

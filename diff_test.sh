@@ -1280,4 +1280,37 @@ if ! printf '%s\n' "$s14_flat" | grep -q -- "32 9 7 1 24 9 1 11 5 900 1 45"; the
 fi
 echo "  PASS (std_vec3, std_num, std_timer)"
 
+# Smoke test for std_geom.ti, std_units.ti, std_ease.ti
+cat std_os.ti std_geom.ti std_units.ti std_ease.ti > "$T/ti_step15_suite.ti"
+cat >> "$T/ti_step15_suite.ti" << 'TISRC'
+print(geom_tri_area2(0, 0, 4, 0, 0, 3))
+print(geom_orient(0, 0, 4, 0, 0, 3))
+print(geom_on_segment(2, 2, 0, 0, 4, 4))
+print(geom_in_circle_sq(3, 4, 0, 0, 5))
+print(geom_is_right_tri(0, 0, 3, 0, 0, 4))
+print(u_c_to_f(100))
+print(u_f_to_c(212))
+print(u_kb_to_bytes(4))
+print(u_deg_norm(-45))
+print(ease_in_quad(500))
+print(ease_out_quad(500))
+print(ease_smoothstep(500))
+print(ease_map(5, 0, 10, 100, 200))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step15_suite.ti" -o "$T/ti_step15_suite_elf"
+set +e
+s15_out="$("$T/ti_step15_suite_elf")"
+s15_rc=$?
+set -e
+if [ "$s15_rc" -ne 0 ]; then
+    echo "FAIL: ti_step15_suite_elf exited $s15_rc (stdout: '$s15_out')"
+    exit 1
+fi
+s15_flat="$(printf '%s\n' "$s15_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s15_flat" | grep -q -- "12 1 1 1 1 212 100 4096 315 250 750 500 150"; then
+    echo "FAIL: ti_step15_suite_elf mismatch (expected '12 1 1 1 1 212 100 4096 315 250 750 500 150', got '$s15_flat')"
+    exit 1
+fi
+echo "  PASS (std_geom, std_units, std_ease)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -1,0 +1,51 @@
+// std_units.ti — Freestanding integer unit conversion helpers (zero libc, IR-safe)
+
+fn u_c_to_f(c: int) -> int {
+    return ((c * 9) / 5) + 32
+}
+
+fn u_f_to_c(f: int) -> int {
+    return ((f - 32) * 5) / 9
+}
+
+fn u_c_to_k(c: int) -> int {
+    return c + 273
+}
+
+fn u_k_to_c(k: int) -> int {
+    return k - 273
+}
+
+fn u_km_to_m(km: int) -> int {
+    return km * 1000
+}
+
+fn u_m_to_cm(m: int) -> int {
+    return m * 100
+}
+
+fn u_cm_to_mm(cm: int) -> int {
+    return cm * 10
+}
+
+fn u_kb_to_bytes(kb: int) -> int {
+    return kb * 1024
+}
+
+fn u_mb_to_kb(mb: int) -> int {
+    return mb * 1024
+}
+
+fn u_gb_to_mb(gb: int) -> int {
+    return gb * 1024
+}
+
+fn u_kg_to_g(kg: int) -> int {
+    return kg * 1000
+}
+
+fn u_deg_norm(d: int) -> int {
+    let mut r = d % 360
+    if r < 0 { r = r + 360 }
+    return r
+}

@@ -1,0 +1,73 @@
+// std_geom.ti — Freestanding 2D integer computational geometry helpers (zero libc, IR-safe)
+
+fn geom_tri_area2(x1: int, y1: int, x2: int, y2: int, x3: int, y3: int) -> int {
+    return (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1)
+}
+
+fn geom_orient(x1: int, y1: int, x2: int, y2: int, x3: int, y3: int) -> int {
+    let a = geom_tri_area2(x1, y1, x2, y2, x3, y3)
+    if a > 0 { return 1 }
+    if a < 0 { return -1 }
+    return 0
+}
+
+fn geom_on_segment(px: int, py: int, ax: int, ay: int, bx: int, by: int) -> int {
+    if geom_orient(ax, ay, bx, by, px, py) != 0 { return 0 }
+    let mut lo_x = ax
+    let mut hi_x = bx
+    if lo_x > hi_x {
+        lo_x = bx
+        hi_x = ax
+    }
+    let mut lo_y = ay
+    let mut hi_y = by
+    if lo_y > hi_y {
+        lo_y = by
+        hi_y = ay
+    }
+    if px >= lo_x and px <= hi_x and py >= lo_y and py <= hi_y {
+        return 1
+    }
+    return 0
+}
+
+fn geom_seg_len_sq(x1: int, y1: int, x2: int, y2: int) -> int {
+    let dx = x2 - x1
+    let dy = y2 - y1
+    return (dx * dx) + (dy * dy)
+}
+
+fn geom_in_circle_sq(px: int, py: int, cx: int, cy: int, r: int) -> int {
+    if r < 0 { return 0 }
+    if geom_seg_len_sq(px, py, cx, cy) <= (r * r) {
+        return 1
+    }
+    return 0
+}
+
+fn geom_midpoint_x(x1: int, x2: int) -> int {
+    return (x1 + x2) / 2
+}
+
+fn geom_midpoint_y(y1: int, y2: int) -> int {
+    return (y1 + y2) / 2
+}
+
+fn geom_manhattan_origin(x: int, y: int) -> int {
+    let mut ax = x
+    if ax < 0 { ax = 0 - ax }
+    let mut ay = y
+    if ay < 0 { ay = 0 - ay }
+    return ax + ay
+}
+
+fn geom_is_right_tri(x1: int, y1: int, x2: int, y2: int, x3: int, y3: int) -> int {
+    if geom_tri_area2(x1, y1, x2, y2, x3, y3) == 0 { return 0 }
+    let a = geom_seg_len_sq(x1, y1, x2, y2)
+    let b = geom_seg_len_sq(x2, y2, x3, y3)
+    let c = geom_seg_len_sq(x3, y3, x1, y1)
+    if (a + b) == c or (a + c) == b or (b + c) == a {
+        return 1
+    }
+    return 0
+}
