@@ -3482,6 +3482,16 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
                     vec_set(reg_ck, d, 1)
                     vec_set(reg_cv, d, 0)
                     folds += 1
+                } else if op == 8 and bk == 1 and bv == 2 {
+                    vec_set(ir_op, i, 6)
+                    vec_set(ir_b, i, a)
+                    vec_set(reg_ck, d, 0)
+                    folds += 1
+                } else if op == 8 and ak == 1 and av == 2 {
+                    vec_set(ir_op, i, 6)
+                    vec_set(ir_a, i, b)
+                    vec_set(reg_ck, d, 0)
+                    folds += 1
                 } else {
                     vec_set(reg_ck, d, 0)
                 }

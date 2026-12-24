@@ -92,3 +92,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_sort.ti`: Shell, Comb, and Insertion sort, reverse, binary search, lower/upper bounds, and distinct count over `os_vec`.
 - `std_matrix.ti`: row-major integer matrix ops over `os_vec` (identity, trace, sum, add, sub, scale, transpose, mul).
 - `std_semver.ti`: SemVer parser, validator, prerelease check, comparator, and compatibility check.
+- `std_hash.ti`: non-cryptographic hashes (`djb2`, `sdbm`, `fnv1a32`, `bytes_sum`, `int_mix`, `hash_slot`).
+- `std_deque.ti`: zero-alloc fixed-capacity circular integer deque over caller memory.
+- `std_bigint.ti`: unsigned multi-limb base-10000 arithmetic over `os_vec` (`add`, `sub`, `mul_small`, `cmp`).

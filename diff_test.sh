@@ -833,4 +833,72 @@ if ! printf '%s\n' "$s5_flat" | grep -q -- "1 4 1 3 5 19 69 1 2 -1 1"; then
 fi
 echo "  PASS (std_sort, std_matrix, std_semver)"
 
+# Smoke test for 6-arg ABI parity + std_hash.ti, std_deque.ti, std_bigint.ti
+cat std_os.ti std_hash.ti std_deque.ti std_bigint.ti > "$T/ti_step6_suite.ti"
+cat >> "$T/ti_step6_suite.ti" << 'TISRC'
+fn sum6(a: int, b: int, c: int, d: int, e: int, f: int) -> int {
+    return a + b + c + d + e + f
+}
+print(sum6(1, 2, 3, 4, 5, 6))
+let ar = os_arena_new(1024)
+let hs = os_arena_alloc(ar, 8)
+let _h0 = mem_write8(hs + 0, 97)
+let _h1 = mem_write8(hs + 1, 98)
+print(hash_djb2(hs, 2))
+print(hash_slot(17, 5))
+print(hash_bytes_sum(hs, 2))
+let dq = os_arena_alloc(ar, 64)
+let _di = dq_init(dq, 4)
+let _d1 = dq_push_back(dq, 4, 10)
+let _d2 = dq_push_back(dq, 4, 20)
+let _d3 = dq_push_front(dq, 4, 5)
+print(dq_len(dq))
+print(dq_pop_front(dq, 4))
+print(dq_pop_back(dq, 4))
+print(dq_peek_front(dq))
+let ba = os_vec_new(4)
+let _a0 = os_vec_push(ba, 0)
+let _a1 = os_vec_push(ba, 0)
+let _a2 = os_vec_push(ba, 0)
+let _a3 = os_vec_push(ba, 0)
+let _sa = bi_set_u64(ba, 4, 19999)
+let bb = os_vec_new(4)
+let _b0 = os_vec_push(bb, 0)
+let _b1 = os_vec_push(bb, 0)
+let _b2 = os_vec_push(bb, 0)
+let _b3 = os_vec_push(bb, 0)
+let _sb = bi_set_u64(bb, 4, 5)
+let bc = os_vec_new(4)
+let _c0 = os_vec_push(bc, 0)
+let _c1 = os_vec_push(bc, 0)
+let _c2 = os_vec_push(bc, 0)
+let _c3 = os_vec_push(bc, 0)
+print(bi_add(ba, bb, bc, 4))
+print(os_vec_get(bc, 0))
+print(os_vec_get(bc, 1))
+print(bi_cmp(bc, ba, 4))
+let bd = os_vec_new(4)
+let _m0 = os_vec_push(bd, 0)
+let _m1 = os_vec_push(bd, 0)
+let _m2 = os_vec_push(bd, 0)
+let _m3 = os_vec_push(bd, 0)
+let _mc = bi_mul_small(bb, 3000, bd, 4)
+print(os_vec_get(bd, 1))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step6_suite.ti" -o "$T/ti_step6_suite_elf"
+set +e
+s6_out="$("$T/ti_step6_suite_elf")"
+s6_rc=$?
+set -e
+if [ "$s6_rc" -ne 0 ]; then
+    echo "FAIL: ti_step6_suite_elf exited $s6_rc (stdout: '$s6_out')"
+    exit 1
+fi
+s6_flat="$(printf '%s\n' "$s6_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s6_flat" | grep -q -- "21 5863208 2 195 3 5 20 10 0 4 2 1 1"; then
+    echo "FAIL: ti_step6_suite_elf mismatch (expected '21 5863208 2 195 3 5 20 10 0 4 2 1 1', got '$s6_flat')"
+    exit 1
+fi
+echo "  PASS (6-arg ABI, std_hash, std_deque, std_bigint)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

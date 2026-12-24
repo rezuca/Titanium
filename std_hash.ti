@@ -1,0 +1,69 @@
+// std_hash.ti — Freestanding non-cryptographic hash functions (zero libc, IR-safe)
+
+fn hash_djb2(ptr: int, len: int) -> int {
+    if len <= 0 { return 5381 }
+    let mut h = 5381
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        h = (((h * 33) + b) % 4294967296)
+        i = i + 1
+    }
+    return h
+}
+
+fn hash_sdbm(ptr: int, len: int) -> int {
+    if len <= 0 { return 0 }
+    let mut h = 0
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        h = ((b + (h * 65599)) % 4294967296)
+        i = i + 1
+    }
+    return h
+}
+
+fn hash_fnv1a32(ptr: int, len: int) -> int {
+    let mut h = 2166136261
+    if len <= 0 { return h }
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        h = os_xor_u32(h, b)
+        h = (h * 16777619) % 4294967296
+        i = i + 1
+    }
+    return h
+}
+
+fn hash_bytes_sum(ptr: int, len: int) -> int {
+    if len <= 0 { return 0 }
+    let mut s = 0
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        s = (s + b) % 4294967296
+        i = i + 1
+    }
+    return s
+}
+
+fn hash_int_mix(x: int) -> int {
+    let mut v = x
+    if v < 0 { v = 0 - v }
+    v = v % 4294967296
+    let shifted = v / 65536
+    v = os_xor_u32(v, shifted)
+    v = (v * 73244475) % 4294967296
+    let shifted2 = v / 65536
+    v = os_xor_u32(v, shifted2)
+    return v
+}
+
+fn hash_slot(h: int, cap: int) -> int {
+    if cap <= 0 { return 0 }
+    let mut v = h
+    if v < 0 { v = 0 - v }
+    return v % cap
+}

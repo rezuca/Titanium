@@ -1,0 +1,84 @@
+// std_deque.ti — Freestanding fixed-capacity integer circular deque (zero libc, IR-safe)
+// Header layout (24 bytes): [head: i64][tail: i64][count: i64] followed by cap * 8-byte slots
+
+fn dq_init(hdr: int, cap: int) -> int {
+    if cap <= 0 { return 0 }
+    let _h = mem_write64(hdr + 0, 0)
+    let _t = mem_write64(hdr + 8, 0)
+    let _c = mem_write64(hdr + 16, 0)
+    return cap
+}
+
+fn dq_len(hdr: int) -> int {
+    return mem_read64(hdr + 16)
+}
+
+fn dq_is_empty(hdr: int) -> int {
+    if mem_read64(hdr + 16) <= 0 { return 1 }
+    return 0
+}
+
+fn dq_is_full(hdr: int, cap: int) -> int {
+    if cap <= 0 { return 1 }
+    if mem_read64(hdr + 16) >= cap { return 1 }
+    return 0
+}
+
+fn dq_push_back(hdr: int, cap: int, val: int) -> int {
+    if cap <= 0 { return 0 }
+    let cnt = mem_read64(hdr + 16)
+    if cnt >= cap { return 0 }
+    let tail = mem_read64(hdr + 8)
+    let _w = mem_write64(hdr + 24 + (tail * 8), val)
+    let _nt = mem_write64(hdr + 8, (tail + 1) % cap)
+    let _nc = mem_write64(hdr + 16, cnt + 1)
+    return 1
+}
+
+fn dq_push_front(hdr: int, cap: int, val: int) -> int {
+    if cap <= 0 { return 0 }
+    let cnt = mem_read64(hdr + 16)
+    if cnt >= cap { return 0 }
+    let head = mem_read64(hdr + 0)
+    let nhead = (head + cap - 1) % cap
+    let _w = mem_write64(hdr + 24 + (nhead * 8), val)
+    let _nh = mem_write64(hdr + 0, nhead)
+    let _nc = mem_write64(hdr + 16, cnt + 1)
+    return 1
+}
+
+fn dq_pop_front(hdr: int, cap: int) -> int {
+    if cap <= 0 { return 0 }
+    let cnt = mem_read64(hdr + 16)
+    if cnt <= 0 { return 0 }
+    let head = mem_read64(hdr + 0)
+    let val = mem_read64(hdr + 24 + (head * 8))
+    let _nh = mem_write64(hdr + 0, (head + 1) % cap)
+    let _nc = mem_write64(hdr + 16, cnt - 1)
+    return val
+}
+
+fn dq_pop_back(hdr: int, cap: int) -> int {
+    if cap <= 0 { return 0 }
+    let cnt = mem_read64(hdr + 16)
+    if cnt <= 0 { return 0 }
+    let tail = mem_read64(hdr + 8)
+    let ntail = (tail + cap - 1) % cap
+    let val = mem_read64(hdr + 24 + (ntail * 8))
+    let _nt = mem_write64(hdr + 8, ntail)
+    let _nc = mem_write64(hdr + 16, cnt - 1)
+    return val
+}
+
+fn dq_peek_front(hdr: int) -> int {
+    if mem_read64(hdr + 16) <= 0 { return 0 }
+    let head = mem_read64(hdr + 0)
+    return mem_read64(hdr + 24 + (head * 8))
+}
+
+fn dq_peek_back(hdr: int, cap: int) -> int {
+    if cap <= 0 or mem_read64(hdr + 16) <= 0 { return 0 }
+    let tail = mem_read64(hdr + 8)
+    let ntail = (tail + cap - 1) % cap
+    return mem_read64(hdr + 24 + (ntail * 8))
+}
