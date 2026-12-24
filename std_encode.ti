@@ -1,0 +1,63 @@
+// std_encode.ti — Freestanding Base36, Base62, and ZigZag integer codec helpers (zero libc, IR-safe)
+
+fn enc_b36_digit(v: int) -> int {
+    if v >= 0 and v <= 9 { return 48 + v }
+    if v >= 10 and v <= 35 { return 87 + v }
+    return 63
+}
+
+fn enc_b36_val(c: int) -> int {
+    if c >= 48 and c <= 57 { return c - 48 }
+    if c >= 65 and c <= 90 { return c - 55 }
+    if c >= 97 and c <= 122 { return c - 87 }
+    return -1
+}
+
+fn enc_b62_digit(v: int) -> int {
+    if v >= 0 and v <= 9 { return 48 + v }
+    if v >= 10 and v <= 35 { return 55 + v }
+    if v >= 36 and v <= 61 { return 61 + v }
+    return 63
+}
+
+fn enc_b62_val(c: int) -> int {
+    if c >= 48 and c <= 57 { return c - 48 }
+    if c >= 65 and c <= 90 { return c - 55 }
+    if c >= 97 and c <= 122 { return c - 61 }
+    return -1
+}
+
+fn enc_b36_len(n: int) -> int {
+    let mut x = n
+    if x < 0 { x = 0 - x }
+    if x == 0 { return 1 }
+    let mut c = 0
+    while x > 0 {
+        x = x / 36
+        c = c + 1
+    }
+    return c
+}
+
+fn enc_b62_len(n: int) -> int {
+    let mut x = n
+    if x < 0 { x = 0 - x }
+    if x == 0 { return 1 }
+    let mut c = 0
+    while x > 0 {
+        x = x / 62
+        c = c + 1
+    }
+    return c
+}
+
+fn enc_zig_enc(n: int) -> int {
+    if n >= 0 { return n * 2 }
+    return ((0 - n) * 2) - 1
+}
+
+fn enc_zig_dec(u: int) -> int {
+    if u < 0 { return 0 }
+    if (u % 2) == 0 { return u / 2 }
+    return 0 - ((u + 1) / 2)
+}

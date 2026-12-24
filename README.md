@@ -163,3 +163,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_wave.ti`: integer square, pulse/PWM, sawtooth, and triangle waveform generators with phase wrap and mix.
 - `std_roman.ti`: Roman numeral symbol value, subtractive-pair rules, and buffer parser.
 - `std_pack.ti`: arithmetic nibble, byte, `u16`, and `u32` pack/unpack helpers.
+- `std_bsearch.ti`: overflow-safe binary/upper midpoint, range length, max steps, and interpolation search probe index.
+- `std_encode.ti`: Base36, Base62 digit/value conversion, encoded lengths, and ZigZag signed/unsigned codec.
+- `std_bench.ti`: integer ops/sec, us/ns per op, KB/s throughput, speedup percent, and delta percent helpers.

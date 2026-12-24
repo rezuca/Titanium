@@ -1,0 +1,41 @@
+// std_bench.ti — Freestanding integer throughput, latency, and speedup metrics (zero libc, IR-safe)
+
+fn bn_ops_per_sec(ops: int, ms: int) -> int {
+    if ms <= 0 { return 0 }
+    return (ops * 1000) / ms
+}
+
+fn bn_us_per_op(ops: int, total_ms: int) -> int {
+    if ops <= 0 { return 0 }
+    return (total_ms * 1000) / ops
+}
+
+fn bn_ns_per_op(ops: int, total_ms: int) -> int {
+    if ops <= 0 { return 0 }
+    return (total_ms * 1000000) / ops
+}
+
+fn bn_throughput_kbps(bytes: int, ms: int) -> int {
+    if ms <= 0 { return 0 }
+    return bytes / ms
+}
+
+fn bn_speedup_pct(old_ms: int, new_ms: int) -> int {
+    if new_ms <= 0 { return 0 }
+    return (old_ms * 100) / new_ms
+}
+
+fn bn_delta_pct(old_v: int, new_v: int) -> int {
+    if old_v == 0 { return 0 }
+    return ((new_v - old_v) * 100) / old_v
+}
+
+fn bn_avg(total: int, count: int) -> int {
+    if count <= 0 { return 0 }
+    return total / count
+}
+
+fn bn_within_budget(actual: int, budget: int) -> int {
+    if actual <= budget { return 1 }
+    return 0
+}

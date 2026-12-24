@@ -740,9 +740,9 @@ let _b1 = bs_set(bs, 3)
 let _b2 = bs_set(bs, 10)
 print(bs_get(bs, 3))
 print(bs_get(bs, 4))
-print(bs_count(bs, 32))
+print(bs_span(bs, 32))
 let _bt = bs_toggle(bs, 3)
-print(bs_count(bs, 32))
+print(bs_span(bs, 32))
 let v = os_vec_new(4)
 let _v0 = os_vec_push(v, 2)
 let _v1 = os_vec_push(v, 4)
@@ -1506,5 +1506,40 @@ if ! printf '%s\n' "$s20_flat" | grep -q -- "100 -100 0 100 1994 42 4660 18 52 1
     exit 1
 fi
 echo "  PASS (std_wave, std_roman, std_pack)"
+
+# Smoke test for std_bsearch.ti, std_encode.ti, std_bench.ti
+cat std_os.ti std_bsearch.ti std_encode.ti std_bench.ti > "$T/ti_step21_suite.ti"
+cat >> "$T/ti_step21_suite.ti" << 'TISRC'
+print(bs_mid(10, 20))
+print(bs_mid_upper(10, 20))
+print(bs_span(10, 20))
+print(bs_max_steps(1000))
+print(bs_interp_pos(0, 10, 0, 100, 50))
+print(enc_b36_digit(10))
+print(enc_b36_val(65))
+print(enc_b62_digit(10))
+print(enc_b62_val(97))
+print(enc_zig_enc(-3))
+print(enc_zig_dec(5))
+print(bn_ops_per_sec(50, 250))
+print(bn_us_per_op(50, 250))
+print(bn_speedup_pct(200, 100))
+print(bn_delta_pct(100, 120))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step21_suite.ti" -o "$T/ti_step21_suite_elf"
+set +e
+s21_out="$("$T/ti_step21_suite_elf")"
+s21_rc=$?
+set -e
+if [ "$s21_rc" -ne 0 ]; then
+    echo "FAIL: ti_step21_suite_elf exited $s21_rc (stdout: '$s21_out')"
+    exit 1
+fi
+s21_flat="$(printf '%s\n' "$s21_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s21_flat" | grep -q -- "15 15 11 10 5 97 10 65 36 5 -3 200 5000 200 20"; then
+    echo "FAIL: ti_step21_suite_elf mismatch (expected '15 15 11 10 5 97 10 65 36 5 -3 200 5000 200 20', got '$s21_flat')"
+    exit 1
+fi
+echo "  PASS (std_bsearch, std_encode, std_bench)"
 
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

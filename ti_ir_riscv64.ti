@@ -766,10 +766,15 @@ fn compile_ir_pass(
             } else {
                 let fc = vec_get(fn_cnt, 0)
                 let mut target = 0
+                let mut found_fn = 0
                 let mut fi = 0
                 while fi < fc {
-                    if svec_get(fn_names, fi) == s { target = vec_get(fn_pos, fi) }
+                    if svec_get(fn_names, fi) == s { target = vec_get(fn_pos, fi); found_fn = 1 }
                     fi += 1
+                }
+                if found_fn == 0 and print_int_pos > 0 {
+                    print("error[LinkError]: unresolved function '" + s + "' in riscv64 backend")
+                    exit(1)
                 }
                 let delta = target - buf_len(cc)
                 emit_u32(c, cc, rv_j(delta, 1)) // jal ra, target
