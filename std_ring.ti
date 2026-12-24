@@ -1,0 +1,71 @@
+// std_ring.ti — Freestanding fixed-capacity byte ring buffer (zero libc, IR-safe)
+// Layout: [0]=cap, [8]=head, [16]=tail, [24]=len, [32..32+cap]=data bytes
+
+fn br_init(hdr: int, cap_bytes: int) -> int {
+    let _w0 = mem_write64(hdr, cap_bytes)
+    let _w1 = mem_write64(hdr + 8, 0)
+    let _w2 = mem_write64(hdr + 16, 0)
+    let _w3 = mem_write64(hdr + 24, 0)
+    return hdr
+}
+
+fn br_cap(hdr: int) -> int {
+    return mem_read64(hdr)
+}
+
+fn br_len(hdr: int) -> int {
+    return mem_read64(hdr + 24)
+}
+
+fn br_free(hdr: int) -> int {
+    return mem_read64(hdr) - mem_read64(hdr + 24)
+}
+
+fn br_is_empty(hdr: int) -> int {
+    if mem_read64(hdr + 24) == 0 { return 1 }
+    return 0
+}
+
+fn br_is_full(hdr: int) -> int {
+    if mem_read64(hdr + 24) >= mem_read64(hdr) { return 1 }
+    return 0
+}
+
+fn br_clear(hdr: int) -> int {
+    let _w1 = mem_write64(hdr + 8, 0)
+    let _w2 = mem_write64(hdr + 16, 0)
+    let _w3 = mem_write64(hdr + 24, 0)
+    return 0
+}
+
+fn br_push_byte(hdr: int, b: int) -> int {
+    let cap_b = mem_read64(hdr)
+    if cap_b <= 0 { return 0 }
+    let cnt = mem_read64(hdr + 24)
+    if cnt >= cap_b { return 0 }
+    let tail = mem_read64(hdr + 16)
+    let _wd = mem_write8(hdr + 32 + tail, b % 256)
+    let nxt = (tail + 1) % cap_b
+    let _wt = mem_write64(hdr + 16, nxt)
+    let _wc = mem_write64(hdr + 24, cnt + 1)
+    return 1
+}
+
+fn br_pop_byte(hdr: int) -> int {
+    let cap_b = mem_read64(hdr)
+    if cap_b <= 0 { return 0 - 1 }
+    let cnt = mem_read64(hdr + 24)
+    if cnt <= 0 { return 0 - 1 }
+    let head = mem_read64(hdr + 8)
+    let val = mem_read8(hdr + 32 + head)
+    let nxt = (head + 1) % cap_b
+    let _wh = mem_write64(hdr + 8, nxt)
+    let _wc = mem_write64(hdr + 24, cnt - 1)
+    return val
+}
+
+fn br_peek_byte(hdr: int) -> int {
+    if mem_read64(hdr + 24) <= 0 { return 0 - 1 }
+    let head = mem_read64(hdr + 8)
+    return mem_read8(hdr + 32 + head)
+}

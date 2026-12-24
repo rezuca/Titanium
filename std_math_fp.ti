@@ -1,0 +1,67 @@
+// std_math_fp.ti — Freestanding Q16.16 fixed-point math (zero FPU, zero libc, IR-safe)
+
+fn fp_from_int(x: int) -> int {
+    return x * 65536
+}
+
+fn fp_to_int(x: int) -> int {
+    if x >= 0 { return x / 65536 }
+    return 0 - ((0 - x) / 65536)
+}
+
+fn fp_add(a: int, b: int) -> int {
+    return a + b
+}
+
+fn fp_sub(a: int, b: int) -> int {
+    return a - b
+}
+
+fn fp_mul(a: int, b: int) -> int {
+    return (a * b) / 65536
+}
+
+fn fp_div(a: int, b: int) -> int {
+    if b == 0 { return 0 }
+    return (a * 65536) / b
+}
+
+fn fp_abs(a: int) -> int {
+    if a < 0 { return 0 - a }
+    return a
+}
+
+fn fp_min(a: int, b: int) -> int {
+    if a < b { return a }
+    return b
+}
+
+fn fp_max(a: int, b: int) -> int {
+    if a > b { return a }
+    return b
+}
+
+fn fp_clamp(x: int, lo: int, hi: int) -> int {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+fn fp_lerp(a: int, b: int, t: int) -> int {
+    return a + fp_mul(b - a, t)
+}
+
+fn fp_sqrt(x: int) -> int {
+    if x <= 0 { return 0 }
+    let mut g = x
+    if g > 65536 { g = g / 2 }
+    let mut i = 0
+    while i < 16 {
+        let q = fp_div(x, g)
+        let nxt = (g + q) / 2
+        if nxt == g { break }
+        g = nxt
+        i = i + 1
+    }
+    return g
+}

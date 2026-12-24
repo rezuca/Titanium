@@ -83,3 +83,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_hex.ti`: hex encoder, decoder, nibble conversion, and validator.
 - `std_url.ti`: percent-encoding/decoding and scheme/query/fragment scanners.
 - `std_ini.ti`: INI config section/key/comment scanners and counters.
+- `std_math_fp.ti`: Q16.16 fixed-point arithmetic and integer Newton `fp_sqrt`.
+- `std_net.ti`: IPv4 packing, private/loopback checks, CIDR subnet matching, `htons`/`ntohs`, and IPv4 parsing.
+- `std_ring.ti`: zero-alloc fixed-capacity byte ring buffer FIFO.

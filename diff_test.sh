@@ -688,4 +688,40 @@ fi
 printf '%s\n' "$sn_out" | tr '\n' ' ' | grep -q "4 1 2 72 5 3 32 1 1"
 echo "  PASS (std_hex, std_url, std_ini)"
 
+# Smoke test for std_math_fp.ti, std_net.ti, std_ring.ti
+cat std_os.ti std_math_fp.ti std_net.ti std_ring.ti > "$T/ti_step3_suite.ti"
+cat >> "$T/ti_step3_suite.ti" << 'TISRC'
+let a = fp_from_int(3)
+let b = fp_from_int(4)
+print(fp_to_int(fp_mul(a, b)))
+print(fp_to_int(fp_sqrt(fp_from_int(9))))
+let ip = net_pack_ipv4(192, 168, 1, 10)
+let net_ip = net_pack_ipv4(192, 168, 1, 0)
+print(net_is_private_ipv4(ip))
+print(net_in_subnet(ip, net_ip, 24))
+print(net_ipv4_octet(ip, 3))
+print(net_htons(256))
+let ar = os_arena_new(4096)
+let rb = os_arena_alloc(ar, 64)
+let _ri = br_init(rb, 4)
+let _r0 = br_push_byte(rb, 11)
+let _r1 = br_push_byte(rb, 22)
+print(br_len(rb))
+print(br_peek_byte(rb))
+print(br_pop_byte(rb))
+print(br_pop_byte(rb))
+print(br_is_empty(rb))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step3_suite.ti" -o "$T/ti_step3_suite_elf"
+set +e
+s3_out="$("$T/ti_step3_suite_elf")"
+s3_rc=$?
+set -e
+if [ "$s3_rc" -ne 0 ]; then
+    echo "FAIL: ti_step3_suite_elf exited $s3_rc (stdout: '$s3_out')"
+    exit 1
+fi
+printf '%s\n' "$s3_out" | tr '\n' ' ' | grep -q "12 3 1 1 10 1 2 11 11 22 1"
+echo "  PASS (std_math_fp, std_net, std_ring)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
