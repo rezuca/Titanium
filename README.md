@@ -178,3 +178,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_dns.ti`: DNS label/name validation, compression-pointer offset, and header flags (`QR`, `OPCODE`, `TC`, `RD`, `RCODE`).
 - `std_thermal.ti`: Schmitt-trigger thermal hysteresis, linear fan curve, battery percent/ETA, charge ETA, and mW power helpers.
 - `std_paginate.ti`: pagination page count/slice bounds, prev/next checks, TUI viewport scroll offset, and scrollbar position.
+- `std_tcp.ti`: TCP header flags (`FIN`/`SYN`/`RST`/`PSH`/`ACK`/`URG`), data offset, RFC 1982 seq wrap comparison, window scale, and MSS.
+- `std_fs_mode.ti`: magic-byte sniffers (`ELF`, `PNG`, `ZIP`, `PDF`, `WASM`, shebang), size units, and block count.
+- `std_signal.ti`: POSIX signal validation, fatal/uncatchable checks, and `waitpid` status decoding (`WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`).

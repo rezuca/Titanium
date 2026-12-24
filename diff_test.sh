@@ -1688,4 +1688,40 @@ if ! printf '%s\n' "$s25_flat" | grep -q -- "1 12 1 1 3 1 50 50 300 7600 3 5 1 5
 fi
 echo "  PASS (std_dns, std_thermal, std_paginate)"
 
+# Smoke test for std_tcp.ti, std_fs_mode.ti, std_signal.ti
+cat std_os.ti std_tcp.ti std_fs_mode.ti std_signal.ti > "$T/ti_step26_suite.ti"
+cat >> "$T/ti_step26_suite.ti" << 'TISRC'
+print(tcp_flag_syn(18))
+print(tcp_flag_ack(18))
+print(tcp_flag_fin(18))
+print(tcp_data_offset_bytes(80))
+print(tcp_seq_lt(4294967290, 5))
+print(tcp_mss_from_mtu(1500))
+print(fs_is_elf_magic(127, 69, 76, 70))
+print(fs_is_png_magic(137, 80, 78, 71))
+print(fs_is_wasm_magic(0, 97, 115, 109))
+print(fs_is_shebang(35, 33))
+print(fs_size_unit(2048))
+print(fs_size_scaled(2048))
+print(sig_is_uncatchable(9))
+print(sig_wifexited(256))
+print(sig_wexitstatus(256))
+print(sig_exit_code_from_sig(11))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step26_suite.ti" -o "$T/ti_step26_suite_elf"
+set +e
+s26_out="$("$T/ti_step26_suite_elf")"
+s26_rc=$?
+set -e
+if [ "$s26_rc" -ne 0 ]; then
+    echo "FAIL: ti_step26_suite_elf exited $s26_rc (stdout: '$s26_out')"
+    exit 1
+fi
+s26_flat="$(printf '%s\n' "$s26_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s26_flat" | grep -q -- "1 1 0 20 1 1460 1 1 1 1 1 2 1 1 1 139"; then
+    echo "FAIL: ti_step26_suite_elf mismatch (expected '1 1 0 20 1 1460 1 1 1 1 1 2 1 1 1 139', got '$s26_flat')"
+    exit 1
+fi
+echo "  PASS (std_tcp, std_fs_mode, std_signal)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

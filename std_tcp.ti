@@ -1,0 +1,56 @@
+// std_tcp.ti — Freestanding TCP flags, RFC 1982 sequence comparison, and window helpers (zero libc, IR-safe)
+
+fn tcp_flag_fin(flags: int) -> int {
+    return flags % 2
+}
+
+fn tcp_flag_syn(flags: int) -> int {
+    return (flags / 2) % 2
+}
+
+fn tcp_flag_rst(flags: int) -> int {
+    return (flags / 4) % 2
+}
+
+fn tcp_flag_psh(flags: int) -> int {
+    return (flags / 8) % 2
+}
+
+fn tcp_flag_ack(flags: int) -> int {
+    return (flags / 16) % 2
+}
+
+fn tcp_flag_urg(flags: int) -> int {
+    return (flags / 32) % 2
+}
+
+fn tcp_data_offset_bytes(doff: int) -> int {
+    return ((doff / 16) % 16) * 4
+}
+
+fn tcp_seq_lt(a: int, b: int) -> int {
+    let diff = (b - a) % 4294967296
+    let mut u = diff
+    if u < 0 { u = u + 4294967296 }
+    if u > 0 and u < 2147483648 { return 1 }
+    return 0
+}
+
+fn tcp_effective_window(raw_win: int, wscale: int) -> int {
+    let mut w = raw_win
+    let mut s = wscale
+    if w < 0 { return 0 }
+    if s < 0 { s = 0 }
+    if s > 14 { s = 14 }
+    let mut i = 0
+    while i < s {
+        w = w * 2
+        i = i + 1
+    }
+    return w
+}
+
+fn tcp_mss_from_mtu(mtu: int) -> int {
+    if mtu <= 40 { return 0 }
+    return mtu - 40
+}

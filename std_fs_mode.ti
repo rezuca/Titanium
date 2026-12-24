@@ -1,0 +1,50 @@
+// std_fs_mode.ti — Freestanding file magic-byte sniffers and size unit helpers (zero libc, IR-safe)
+
+fn fs_is_elf_magic(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 127 and b1 == 69 and b2 == 76 and b3 == 70 { return 1 }
+    return 0
+}
+
+fn fs_is_png_magic(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 137 and b1 == 80 and b2 == 78 and b3 == 71 { return 1 }
+    return 0
+}
+
+fn fs_is_zip_magic(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 80 and b1 == 75 and b2 == 3 and b3 == 4 { return 1 }
+    return 0
+}
+
+fn fs_is_pdf_magic(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 37 and b1 == 80 and b2 == 68 and b3 == 70 { return 1 }
+    return 0
+}
+
+fn fs_is_wasm_magic(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 0 and b1 == 97 and b2 == 115 and b3 == 109 { return 1 }
+    return 0
+}
+
+fn fs_is_shebang(b0: int, b1: int) -> int {
+    if b0 == 35 and b1 == 33 { return 1 }
+    return 0
+}
+
+fn fs_size_unit(bytes: int) -> int {
+    if bytes < 1024 { return 0 }
+    if bytes < 1048576 { return 1 }
+    if bytes < 1073741824 { return 2 }
+    return 3
+}
+
+fn fs_size_scaled(bytes: int) -> int {
+    if bytes < 1024 { return bytes }
+    if bytes < 1048576 { return bytes / 1024 }
+    if bytes < 1073741824 { return bytes / 1048576 }
+    return bytes / 1073741824
+}
+
+fn fs_blocks_needed(bytes: int, block_sz: int) -> int {
+    if bytes <= 0 or block_sz <= 0 { return 0 }
+    return ((bytes - 1) / block_sz) + 1
+}
