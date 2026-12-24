@@ -1,0 +1,99 @@
+// std_slice.ti — Freestanding byte-slice comparison, search, and copy helpers (zero libc, IR-safe)
+
+fn sl_eq(a: int, alen: int, b: int, blen: int) -> int {
+    if alen != blen { return 0 }
+    if alen <= 0 { return 1 }
+    let mut i = 0
+    while i < alen {
+        let ba = mem_read8(a + i)
+        let bb = mem_read8(b + i)
+        if ba != bb { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn sl_cmp(a: int, alen: int, b: int, blen: int) -> int {
+    let mut n = alen
+    if blen < n { n = blen }
+    let mut i = 0
+    while i < n {
+        let ba = mem_read8(a + i)
+        let bb = mem_read8(b + i)
+        if ba < bb { return -1 }
+        if ba > bb { return 1 }
+        i = i + 1
+    }
+    if alen < blen { return -1 }
+    if alen > blen { return 1 }
+    return 0
+}
+
+fn sl_starts_with(hay: int, hlen: int, pre: int, plen: int) -> int {
+    if plen <= 0 { return 1 }
+    if plen > hlen { return 0 }
+    let mut i = 0
+    while i < plen {
+        let bh = mem_read8(hay + i)
+        let bp = mem_read8(pre + i)
+        if bh != bp { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn sl_ends_with(hay: int, hlen: int, suf: int, slen: int) -> int {
+    if slen <= 0 { return 1 }
+    if slen > hlen { return 0 }
+    let off = hlen - slen
+    let mut i = 0
+    while i < slen {
+        let bh = mem_read8(hay + off + i)
+        let bs = mem_read8(suf + i)
+        if bh != bs { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn sl_find_byte(ptr: int, len: int, target: int) -> int {
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        if b == target { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+fn sl_rfind_byte(ptr: int, len: int, target: int) -> int {
+    let mut i = len - 1
+    while i >= 0 {
+        let b = mem_read8(ptr + i)
+        if b == target { return i }
+        i = i - 1
+    }
+    return -1
+}
+
+fn sl_count_byte(ptr: int, len: int, target: int) -> int {
+    let mut c = 0
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(ptr + i)
+        if b == target { c = c + 1 }
+        i = i + 1
+    }
+    return c
+}
+
+fn sl_copy(dst: int, src: int, len: int) -> int {
+    if len <= 0 { return 0 }
+    let mut i = 0
+    while i < len {
+        let b = mem_read8(src + i)
+        let _w = mem_write8(dst + i, b)
+        i = i + 1
+    }
+    return len
+}

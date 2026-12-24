@@ -104,3 +104,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_crc16.ti`: CRC-16/CCITT-FALSE, CRC-16/Modbus, and RFC 1071 Internet checksum.
 - `std_color.ti`: 24-bit RGB packing, channel extract, luma, grayscale, invert, blend, and scale.
 - `std_rect.ti`: 2D integer AABB rectangle area, perimeter, contains, clamp, and 1D overlap helpers.
+- `std_slice.ti`: byte-slice eq, cmp, prefix/suffix, find/rfind, count, and copy helpers.
+- `std_varint.ti`: LEB128 unsigned varint and ZigZag signed varint codec.
+- `std_lru.ti`: zero-alloc fixed-capacity integer LRU cache over caller memory.

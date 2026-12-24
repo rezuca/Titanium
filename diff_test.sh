@@ -1100,4 +1100,66 @@ if ! printf '%s\n' "$s10_flat" | grep -q -- "10673 19255 16744448 255 128 0 151 
 fi
 echo "  PASS (std_crc16, std_color, std_rect)"
 
+# Smoke test for std_slice.ti, std_varint.ti, std_lru.ti
+cat std_os.ti std_slice.ti std_varint.ti std_lru.ti > "$T/ti_step11_suite.ti"
+cat >> "$T/ti_step11_suite.ti" << 'TISRC'
+fn run_slice_varint() -> int {
+    let ar = os_arena_new(512)
+    let s = os_arena_alloc(ar, 8)
+    let _s0 = mem_write8(s + 0, 104)
+    let _s1 = mem_write8(s + 1, 101)
+    let _s2 = mem_write8(s + 2, 108)
+    let _s3 = mem_write8(s + 3, 108)
+    let _s4 = mem_write8(s + 4, 111)
+    let p = os_arena_alloc(ar, 8)
+    let _p0 = mem_write8(p + 0, 104)
+    let _p1 = mem_write8(p + 1, 101)
+    let sf = os_arena_alloc(ar, 8)
+    let _f0 = mem_write8(sf + 0, 108)
+    let _f1 = mem_write8(sf + 1, 111)
+    print(sl_starts_with(s, 5, p, 2))
+    print(sl_ends_with(s, 5, sf, 2))
+    print(sl_find_byte(s, 5, 108))
+    print(sl_rfind_byte(s, 5, 108))
+    print(sl_count_byte(s, 5, 108))
+    let vb = os_arena_alloc(ar, 16)
+    print(vi_u_size(300))
+    print(vi_u_encode(300, vb, 8))
+    print(vi_u_decode(vb, 8))
+    print(vi_zz_encode(-5))
+    print(vi_zz_decode(9))
+    return 1
+}
+fn run_lru() -> int {
+    let ar = os_arena_new(256)
+    let lc = os_arena_alloc(ar, 128)
+    let _li = lru_init(lc, 2)
+    let _a1 = lru_put(lc, 1, 100)
+    let _a2 = lru_put(lc, 2, 200)
+    print(lru_get(lc, 1))
+    let _a3 = lru_put(lc, 3, 300)
+    print(lru_contains(lc, 2))
+    print(lru_contains(lc, 3))
+    print(lru_evict_count(lc))
+    return 1
+}
+let _s11a = run_slice_varint()
+let _s11b = run_lru()
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step11_suite.ti" -o "$T/ti_step11_suite_elf"
+set +e
+s11_out="$("$T/ti_step11_suite_elf")"
+s11_rc=$?
+set -e
+if [ "$s11_rc" -ne 0 ]; then
+    echo "FAIL: ti_step11_suite_elf exited $s11_rc (stdout: '$s11_out')"
+    exit 1
+fi
+s11_flat="$(printf '%s\n' "$s11_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s11_flat" | grep -q -- "1 1 2 3 2 2 2 300 9 -5 100 0 1 1"; then
+    echo "FAIL: ti_step11_suite_elf mismatch (expected '1 1 2 3 2 2 2 300 9 -5 100 0 1 1', got '$s11_flat')"
+    exit 1
+fi
+echo "  PASS (std_slice, std_varint, std_lru)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

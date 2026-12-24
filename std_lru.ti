@@ -1,0 +1,94 @@
+// std_lru.ti — Freestanding fixed-capacity integer LRU cache over caller memory (zero libc, IR-safe)
+// Header (32 bytes): [cap: i64][len: i64][tick: i64][evictions: i64]
+// Followed by cap entries, each 24 bytes: [key: i64][val: i64][stamp: i64]
+
+fn lru_init(hdr: int, cap: int) -> int {
+    if cap <= 0 { return 0 }
+    let _c = mem_write64(hdr + 0, cap)
+    let _l = mem_write64(hdr + 8, 0)
+    let _t = mem_write64(hdr + 16, 0)
+    let _e = mem_write64(hdr + 24, 0)
+    return cap
+}
+
+fn lru_len(hdr: int) -> int {
+    return mem_read64(hdr + 8)
+}
+
+fn lru_evict_count(hdr: int) -> int {
+    return mem_read64(hdr + 24)
+}
+
+fn lru_entry_addr(hdr: int, idx: int) -> int {
+    return hdr + 32 + (idx * 24)
+}
+
+fn lru_find_idx(hdr: int, key: int) -> int {
+    let n = mem_read64(hdr + 8)
+    let mut i = 0
+    while i < n {
+        let addr = lru_entry_addr(hdr, i)
+        if mem_read64(addr) == key { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+fn lru_contains(hdr: int, key: int) -> int {
+    if lru_find_idx(hdr, key) >= 0 { return 1 }
+    return 0
+}
+
+fn lru_get(hdr: int, key: int) -> int {
+    let idx = lru_find_idx(hdr, key)
+    if idx < 0 { return -1 }
+    let tick = mem_read64(hdr + 16) + 1
+    let _nt = mem_write64(hdr + 16, tick)
+    let addr = lru_entry_addr(hdr, idx)
+    let _ns = mem_write64(addr + 16, tick)
+    return mem_read64(addr + 8)
+}
+
+fn lru_put(hdr: int, key: int, val: int) -> int {
+    let cap = mem_read64(hdr + 0)
+    if cap <= 0 { return 0 }
+    let tick = mem_read64(hdr + 16) + 1
+    let _nt = mem_write64(hdr + 16, tick)
+    let idx = lru_find_idx(hdr, key)
+    if idx >= 0 {
+        let addr = lru_entry_addr(hdr, idx)
+        let _wv = mem_write64(addr + 8, val)
+        let _ws = mem_write64(addr + 16, tick)
+        return 1
+    }
+    let n = mem_read64(hdr + 8)
+    if n < cap {
+        let addr = lru_entry_addr(hdr, n)
+        let _wk = mem_write64(addr + 0, key)
+        let _wv = mem_write64(addr + 8, val)
+        let _ws = mem_write64(addr + 16, tick)
+        let _nl = mem_write64(hdr + 8, n + 1)
+        return 1
+    }
+    // Evict entry with smallest stamp
+    let mut victim = 0
+    let a0 = lru_entry_addr(hdr, 0)
+    let mut min_s = mem_read64(a0 + 16)
+    let mut i = 1
+    while i < cap {
+        let ai = lru_entry_addr(hdr, i)
+        let s = mem_read64(ai + 16)
+        if s < min_s {
+            min_s = s
+            victim = i
+        }
+        i = i + 1
+    }
+    let vaddr = lru_entry_addr(hdr, victim)
+    let _ek = mem_write64(vaddr + 0, key)
+    let _ev = mem_write64(vaddr + 8, val)
+    let _es = mem_write64(vaddr + 16, tick)
+    let evc = mem_read64(hdr + 24)
+    let _ec = mem_write64(hdr + 24, evc + 1)
+    return 2
+}
