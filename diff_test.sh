@@ -1389,4 +1389,39 @@ if ! printf '%s\n' "$s17_flat" | grep -q -- "125 20 120 1 30 100 36 25 493 7 5 5
 fi
 echo "  PASS (std_dsp, std_phys, std_perm)"
 
+# Smoke test for std_grid.ti, std_pid.ti, std_ascii.ti
+cat std_os.ti std_grid.ti std_pid.ti std_ascii.ti > "$T/ti_step18_suite.ti"
+cat >> "$T/ti_step18_suite.ti" << 'TISRC'
+print(grid_idx(4, 3, 10))
+print(grid_x(34, 10))
+print(grid_y(34, 10))
+print(grid_wrap(-1, 8))
+print(grid_is_adj4(2, 2, 2, 3))
+print(grid_is_adj8(2, 2, 3, 3))
+print(pid_err(100, 80))
+print(pid_p(20, 1500))
+print(pid_i_next(90, 20, 100))
+print(pid_d(20, 15, 2000))
+print(pid_output(30, 10, 10, 0, 50))
+print(asc_is_alnum(55))
+print(asc_to_upper(97))
+print(asc_hex_val(97))
+print(asc_hex_val(70))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step18_suite.ti" -o "$T/ti_step18_suite_elf"
+set +e
+s18_out="$("$T/ti_step18_suite_elf")"
+s18_rc=$?
+set -e
+if [ "$s18_rc" -ne 0 ]; then
+    echo "FAIL: ti_step18_suite_elf exited $s18_rc (stdout: '$s18_out')"
+    exit 1
+fi
+s18_flat="$(printf '%s\n' "$s18_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s18_flat" | grep -q -- "34 4 3 7 1 1 20 30 100 10 50 1 65 10 15"; then
+    echo "FAIL: ti_step18_suite_elf mismatch (expected '34 4 3 7 1 1 20 30 100 10 50 1 65 10 15', got '$s18_flat')"
+    exit 1
+fi
+echo "  PASS (std_grid, std_pid, std_ascii)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

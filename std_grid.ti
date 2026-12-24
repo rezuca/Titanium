@@ -1,0 +1,68 @@
+// std_grid.ti — Freestanding 2D row-major grid, tilemap, and neighbor helpers (zero libc, IR-safe)
+
+fn grid_idx(x: int, y: int, width: int) -> int {
+    return (y * width) + x
+}
+
+fn grid_x(idx: int, width: int) -> int {
+    if width <= 0 { return 0 }
+    return idx % width
+}
+
+fn grid_y(idx: int, width: int) -> int {
+    if width <= 0 { return 0 }
+    return idx / width
+}
+
+fn grid_in_bounds(x: int, y: int, width: int, height: int) -> int {
+    if x >= 0 and y >= 0 and x < width and y < height {
+        return 1
+    }
+    return 0
+}
+
+fn grid_clamp(v: int, max_excl: int) -> int {
+    if max_excl <= 0 { return 0 }
+    if v < 0 { return 0 }
+    if v >= max_excl { return max_excl - 1 }
+    return v
+}
+
+fn grid_wrap(v: int, max_excl: int) -> int {
+    if max_excl <= 0 { return 0 }
+    let mut r = v % max_excl
+    if r < 0 { r = r + max_excl }
+    return r
+}
+
+fn grid_is_adj4(x1: int, y1: int, x2: int, y2: int) -> int {
+    let mut dx = x2 - x1
+    if dx < 0 { dx = 0 - dx }
+    let mut dy = y2 - y1
+    if dy < 0 { dy = 0 - dy }
+    if (dx + dy) == 1 { return 1 }
+    return 0
+}
+
+fn grid_is_adj8(x1: int, y1: int, x2: int, y2: int) -> int {
+    let mut dx = x2 - x1
+    if dx < 0 { dx = 0 - dx }
+    let mut dy = y2 - y1
+    if dy < 0 { dy = 0 - dy }
+    if dx <= 1 and dy <= 1 and (dx + dy) > 0 { return 1 }
+    return 0
+}
+
+fn grid_step_dir_x(dir: int) -> int {
+    let d = grid_wrap(dir, 4)
+    if d == 1 { return 1 }
+    if d == 3 { return -1 }
+    return 0
+}
+
+fn grid_step_dir_y(dir: int) -> int {
+    let d = grid_wrap(dir, 4)
+    if d == 0 { return -1 }
+    if d == 2 { return 1 }
+    return 0
+}

@@ -1,0 +1,40 @@
+// std_pid.ti — Freestanding integer PID controller math (milli-scaled gains, zero libc, IR-safe)
+
+fn pid_err(setpoint: int, measured: int) -> int {
+    return setpoint - measured
+}
+
+fn pid_p(err: int, kp_milli: int) -> int {
+    return (err * kp_milli) / 1000
+}
+
+fn pid_i_next(integral: int, err: int, max_i: int) -> int {
+    let mut next = integral + err
+    if max_i > 0 {
+        if next > max_i { next = max_i }
+        if next < (0 - max_i) { next = 0 - max_i }
+    }
+    return next
+}
+
+fn pid_i_term(integral: int, ki_milli: int) -> int {
+    return (integral * ki_milli) / 1000
+}
+
+fn pid_d(err: int, prev_err: int, kd_milli: int) -> int {
+    return ((err - prev_err) * kd_milli) / 1000
+}
+
+fn pid_output(p: int, i: int, d: int, out_min: int, out_max: int) -> int {
+    let mut sum = p + i + d
+    if sum < out_min { sum = out_min }
+    if sum > out_max { sum = out_max }
+    return sum
+}
+
+fn pid_in_deadband(err: int, band: int) -> int {
+    let mut ae = err
+    if ae < 0 { ae = 0 - ae }
+    if ae <= band { return 1 }
+    return 0
+}

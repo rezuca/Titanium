@@ -154,3 +154,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_dsp.ti`: integer EMA, mix, gain, soft-clip, quantize, deadzone, and zero-crossing DSP helpers.
 - `std_phys.ti`: integer kinematics, force/energy/work/power, and Ohm's law helpers.
 - `std_perm.ti`: arithmetic POSIX permission mode (`rwx`, owner/group/other, setuid) helpers.
+- `std_grid.ti`: 2D row-major grid indexing, bounds/wrap/clamp, 4/8-neighbor checks, and cardinal step vectors.
+- `std_pid.ti`: milli-scaled integer PID error, P/I/D terms with anti-windup, clamped output, and deadband check.
+- `std_ascii.ti`: ASCII character classification (`digit`, `alpha`, `alnum`, `space`, `xdigit`, `print`), case fold, and hex value parsing.

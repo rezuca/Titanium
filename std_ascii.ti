@@ -1,0 +1,62 @@
+// std_ascii.ti — Freestanding ASCII ctype classification and conversion helpers (zero libc, IR-safe)
+
+fn asc_is_digit(c: int) -> int {
+    if c >= 48 and c <= 57 { return 1 }
+    return 0
+}
+
+fn asc_is_upper(c: int) -> int {
+    if c >= 65 and c <= 90 { return 1 }
+    return 0
+}
+
+fn asc_is_lower(c: int) -> int {
+    if c >= 97 and c <= 122 { return 1 }
+    return 0
+}
+
+fn asc_is_alpha(c: int) -> int {
+    if asc_is_upper(c) == 1 or asc_is_lower(c) == 1 { return 1 }
+    return 0
+}
+
+fn asc_is_alnum(c: int) -> int {
+    if asc_is_alpha(c) == 1 or asc_is_digit(c) == 1 { return 1 }
+    return 0
+}
+
+fn asc_is_space(c: int) -> int {
+    if c == 32 or c == 9 or c == 10 or c == 11 or c == 12 or c == 13 {
+        return 1
+    }
+    return 0
+}
+
+fn asc_is_xdigit(c: int) -> int {
+    if asc_is_digit(c) == 1 { return 1 }
+    if c >= 65 and c <= 70 { return 1 }
+    if c >= 97 and c <= 102 { return 1 }
+    return 0
+}
+
+fn asc_is_print(c: int) -> int {
+    if c >= 32 and c <= 126 { return 1 }
+    return 0
+}
+
+fn asc_to_upper(c: int) -> int {
+    if asc_is_lower(c) == 1 { return c - 32 }
+    return c
+}
+
+fn asc_to_lower(c: int) -> int {
+    if asc_is_upper(c) == 1 { return c + 32 }
+    return c
+}
+
+fn asc_hex_val(c: int) -> int {
+    if c >= 48 and c <= 57 { return c - 48 }
+    if c >= 65 and c <= 70 { return c - 55 }
+    if c >= 97 and c <= 102 { return c - 87 }
+    return -1
+}
