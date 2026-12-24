@@ -163,20 +163,28 @@ fn x64_store_rax_rbp(c: Vec, cc: Vec, disp: int) {
 }
 
 fn x64_store_arg_rbp(c: Vec, cc: Vec, idx: int, disp: int) {
-    emit_u8(c, cc, 72); emit_u8(c, cc, 137)
-    if idx == 0 { emit_u8(c, cc, 189) }
-    else if idx == 1 { emit_u8(c, cc, 181) }
-    else if idx == 2 { emit_u8(c, cc, 149) }
-    else { emit_u8(c, cc, 141) }
+    if idx == 4 { emit_u8(c, cc, 76); emit_u8(c, cc, 137); emit_u8(c, cc, 133) }      // mov [rbp-disp], r8
+    else if idx == 5 { emit_u8(c, cc, 76); emit_u8(c, cc, 137); emit_u8(c, cc, 141) } // mov [rbp-disp], r9
+    else {
+        emit_u8(c, cc, 72); emit_u8(c, cc, 137)
+        if idx == 0 { emit_u8(c, cc, 189) }
+        else if idx == 1 { emit_u8(c, cc, 181) }
+        else if idx == 2 { emit_u8(c, cc, 149) }
+        else { emit_u8(c, cc, 141) }
+    }
     emit_u32(c, cc, 0 - disp)
 }
 
 fn x64_load_arg_rbp(c: Vec, cc: Vec, idx: int, disp: int) {
-    emit_u8(c, cc, 72); emit_u8(c, cc, 139)
-    if idx == 0 { emit_u8(c, cc, 189) }
-    else if idx == 1 { emit_u8(c, cc, 181) }
-    else if idx == 2 { emit_u8(c, cc, 149) }
-    else { emit_u8(c, cc, 141) }
+    if idx == 4 { emit_u8(c, cc, 76); emit_u8(c, cc, 139); emit_u8(c, cc, 133) }      // mov r8, [rbp-disp]
+    else if idx == 5 { emit_u8(c, cc, 76); emit_u8(c, cc, 139); emit_u8(c, cc, 141) } // mov r9, [rbp-disp]
+    else {
+        emit_u8(c, cc, 72); emit_u8(c, cc, 139)
+        if idx == 0 { emit_u8(c, cc, 189) }
+        else if idx == 1 { emit_u8(c, cc, 181) }
+        else if idx == 2 { emit_u8(c, cc, 149) }
+        else { emit_u8(c, cc, 141) }
+    }
     emit_u32(c, cc, 0 - disp)
 }
 
@@ -186,7 +194,9 @@ fn x64_pop_reg(c: Vec, cc: Vec, idx: int) {
     if idx == 0 { emit_u8(c, cc, 95) }
     else if idx == 1 { emit_u8(c, cc, 94) }
     else if idx == 2 { emit_u8(c, cc, 90) }
-    else { emit_u8(c, cc, 89) }
+    else if idx == 3 { emit_u8(c, cc, 89) }
+    else if idx == 4 { emit_u8(c, cc, 65); emit_u8(c, cc, 88) } // pop r8
+    else { emit_u8(c, cc, 65); emit_u8(c, cc, 89) }             // pop r9
 }
 
 // Linear-scan callee-saved HW registers:
