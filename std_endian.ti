@@ -1,0 +1,92 @@
+// std_endian.ti — Freestanding little-endian & big-endian integer codecs (zero libc, IR-safe)
+
+fn end_read_u16_le(ptr: int) -> int {
+    let b0 = mem_read8(ptr + 0)
+    let b1 = mem_read8(ptr + 1)
+    return b0 + (b1 * 256)
+}
+
+fn end_read_u16_be(ptr: int) -> int {
+    let b0 = mem_read8(ptr + 0)
+    let b1 = mem_read8(ptr + 1)
+    return (b0 * 256) + b1
+}
+
+fn end_write_u16_le(ptr: int, val: int) -> int {
+    let mut v = val % 65536
+    if v < 0 { v = v + 65536 }
+    let _w0 = mem_write8(ptr + 0, v % 256)
+    let _w1 = mem_write8(ptr + 1, v / 256)
+    return 2
+}
+
+fn end_write_u16_be(ptr: int, val: int) -> int {
+    let mut v = val % 65536
+    if v < 0 { v = v + 65536 }
+    let _w0 = mem_write8(ptr + 0, v / 256)
+    let _w1 = mem_write8(ptr + 1, v % 256)
+    return 2
+}
+
+fn end_read_u32_le(ptr: int) -> int {
+    let b0 = mem_read8(ptr + 0)
+    let b1 = mem_read8(ptr + 1)
+    let b2 = mem_read8(ptr + 2)
+    let b3 = mem_read8(ptr + 3)
+    return b0 + (b1 * 256) + (b2 * 65536) + (b3 * 16777216)
+}
+
+fn end_read_u32_be(ptr: int) -> int {
+    let b0 = mem_read8(ptr + 0)
+    let b1 = mem_read8(ptr + 1)
+    let b2 = mem_read8(ptr + 2)
+    let b3 = mem_read8(ptr + 3)
+    return (b0 * 16777216) + (b1 * 65536) + (b2 * 256) + b3
+}
+
+fn end_write_u32_le(ptr: int, val: int) -> int {
+    let mut v = val % 4294967296
+    if v < 0 { v = v + 4294967296 }
+    let _w0 = mem_write8(ptr + 0, v % 256)
+    v = v / 256
+    let _w1 = mem_write8(ptr + 1, v % 256)
+    v = v / 256
+    let _w2 = mem_write8(ptr + 2, v % 256)
+    v = v / 256
+    let _w3 = mem_write8(ptr + 3, v % 256)
+    return 4
+}
+
+fn end_write_u32_be(ptr: int, val: int) -> int {
+    let mut v = val % 4294967296
+    if v < 0 { v = v + 4294967296 }
+    let _w3 = mem_write8(ptr + 3, v % 256)
+    v = v / 256
+    let _w2 = mem_write8(ptr + 2, v % 256)
+    v = v / 256
+    let _w1 = mem_write8(ptr + 1, v % 256)
+    v = v / 256
+    let _w0 = mem_write8(ptr + 0, v % 256)
+    return 4
+}
+
+fn end_bswap16(val: int) -> int {
+    let mut v = val % 65536
+    if v < 0 { v = v + 65536 }
+    let lo = v % 256
+    let hi = v / 256
+    return (lo * 256) + hi
+}
+
+fn end_bswap32(val: int) -> int {
+    let mut v = val % 4294967296
+    if v < 0 { v = v + 4294967296 }
+    let b0 = v % 256
+    v = v / 256
+    let b1 = v % 256
+    v = v / 256
+    let b2 = v % 256
+    v = v / 256
+    let b3 = v % 256
+    return (b0 * 16777216) + (b1 * 65536) + (b2 * 256) + b3
+}

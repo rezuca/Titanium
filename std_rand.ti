@@ -1,0 +1,37 @@
+// std_rand.ti — Freestanding deterministic PRNG (Park-Miller / LCG) over caller state cell (zero libc, IR-safe)
+// State is an 8-byte memory cell holding the current seed (i64).
+
+fn rng_seed(state_ptr: int, seed: int) -> int {
+    let mut s = seed % 2147483647
+    if s < 0 { s = s + 2147483647 }
+    if s == 0 { s = 123456789 }
+    let _w = mem_write64(state_ptr, s)
+    return s
+}
+
+fn rng_next(state_ptr: int) -> int {
+    let mut s = mem_read64(state_ptr)
+    if s <= 0 { s = 123456789 }
+    let nxt = (s * 48271) % 2147483647
+    let _w = mem_write64(state_ptr, nxt)
+    return nxt
+}
+
+fn rng_range(state_ptr: int, lo: int, hi: int) -> int {
+    if hi <= lo { return lo }
+    let span = hi - lo + 1
+    let r = rng_next(state_ptr)
+    return lo + (r % span)
+}
+
+fn rng_bool(state_ptr: int) -> int {
+    return rng_next(state_ptr) % 2
+}
+
+fn rng_percent(state_ptr: int, chance_pct: int) -> int {
+    if chance_pct <= 0 { return 0 }
+    if chance_pct >= 100 { return 1 }
+    let v = rng_next(state_ptr) % 100
+    if v < chance_pct { return 1 }
+    return 0
+}

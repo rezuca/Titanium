@@ -107,3 +107,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_slice.ti`: byte-slice eq, cmp, prefix/suffix, find/rfind, count, and copy helpers.
 - `std_varint.ti`: LEB128 unsigned varint and ZigZag signed varint codec.
 - `std_lru.ti`: zero-alloc fixed-capacity integer LRU cache over caller memory.
+- `std_endian.ti`: little-endian & big-endian `u16`/`u32` read/write and byte-swap helpers.
+- `std_rand.ti`: deterministic Park-Miller MINSTD PRNG over caller state cell.
+- `std_graph.ti`: adjacency-matrix graph helpers (`set_edge`, `get_edge`, `has_edge`, in/out degree) over `os_vec`.

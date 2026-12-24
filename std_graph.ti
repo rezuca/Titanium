@@ -1,0 +1,64 @@
+// std_graph.ti — Freestanding adjacency-matrix graph helpers over os_vec (zero libc, IR-safe)
+
+fn gr_edge_idx(n: int, u: int, v: int) -> int {
+    return (u * n) + v
+}
+
+fn gr_clear(adj: int, n: int) -> int {
+    if n <= 0 { return 0 }
+    let total = n * n
+    let mut lim = os_vec_len(adj)
+    if total < lim { lim = total }
+    let mut i = 0
+    while i < lim {
+        let _w = os_vec_set(adj, i, 0)
+        i = i + 1
+    }
+    return lim
+}
+
+fn gr_set_edge(adj: int, n: int, u: int, v: int, weight: int) -> int {
+    if n <= 0 or u < 0 or u >= n or v < 0 or v >= n { return 0 }
+    let idx = gr_edge_idx(n, u, v)
+    if idx < 0 or idx >= os_vec_len(adj) { return 0 }
+    let _w = os_vec_set(adj, idx, weight)
+    return 1
+}
+
+fn gr_get_edge(adj: int, n: int, u: int, v: int) -> int {
+    if n <= 0 or u < 0 or u >= n or v < 0 or v >= n { return 0 }
+    let idx = gr_edge_idx(n, u, v)
+    if idx < 0 or idx >= os_vec_len(adj) { return 0 }
+    return os_vec_get(adj, idx)
+}
+
+fn gr_has_edge(adj: int, n: int, u: int, v: int) -> int {
+    if gr_get_edge(adj, n, u, v) != 0 { return 1 }
+    return 0
+}
+
+fn gr_out_degree(adj: int, n: int, u: int) -> int {
+    if n <= 0 or u < 0 or u >= n { return 0 }
+    let mut deg = 0
+    let mut v = 0
+    while v < n {
+        if gr_has_edge(adj, n, u, v) == 1 {
+            deg = deg + 1
+        }
+        v = v + 1
+    }
+    return deg
+}
+
+fn gr_in_degree(adj: int, n: int, v: int) -> int {
+    if n <= 0 or v < 0 or v >= n { return 0 }
+    let mut deg = 0
+    let mut u = 0
+    while u < n {
+        if gr_has_edge(adj, n, u, v) == 1 {
+            deg = deg + 1
+        }
+        u = u + 1
+    }
+    return deg
+}

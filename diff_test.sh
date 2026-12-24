@@ -1162,4 +1162,55 @@ if ! printf '%s\n' "$s11_flat" | grep -q -- "1 1 2 3 2 2 2 300 9 -5 100 0 1 1"; 
 fi
 echo "  PASS (std_slice, std_varint, std_lru)"
 
+# Smoke test for std_endian.ti, std_rand.ti, std_graph.ti
+cat std_os.ti std_endian.ti std_rand.ti std_graph.ti > "$T/ti_step12_suite.ti"
+cat >> "$T/ti_step12_suite.ti" << 'TISRC'
+fn run_end_rng() -> int {
+    let ar = os_arena_new(256)
+    let eb = os_arena_alloc(ar, 16)
+    let _ew = end_write_u32_be(eb, 305419896)
+    print(end_read_u32_be(eb))
+    print(end_read_u16_le(eb))
+    print(end_bswap16(4660))
+    let rs = os_arena_alloc(ar, 16)
+    let _sr = rng_seed(rs, 1)
+    print(rng_next(rs))
+    print(rng_next(rs))
+    return 1
+}
+fn run_graph() -> int {
+    let g = os_vec_new(9)
+    let mut i = 0
+    while i < 9 {
+        let _p = os_vec_push(g, 0)
+        i = i + 1
+    }
+    let _e1 = gr_set_edge(g, 3, 0, 1, 5)
+    let _e2 = gr_set_edge(g, 3, 0, 2, 3)
+    let _e3 = gr_set_edge(g, 3, 1, 2, 7)
+    print(gr_out_degree(g, 3, 0))
+    print(gr_in_degree(g, 3, 2))
+    print(gr_get_edge(g, 3, 1, 2))
+    print(gr_has_edge(g, 3, 2, 0))
+    return 1
+}
+let _s12a = run_end_rng()
+let _s12b = run_graph()
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step12_suite.ti" -o "$T/ti_step12_suite_elf"
+set +e
+s12_out="$("$T/ti_step12_suite_elf")"
+s12_rc=$?
+set -e
+if [ "$s12_rc" -ne 0 ]; then
+    echo "FAIL: ti_step12_suite_elf exited $s12_rc (stdout: '$s12_out')"
+    exit 1
+fi
+s12_flat="$(printf '%s\n' "$s12_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s12_flat" | grep -q -- "305419896 13330 13330 48271 182605794 2 2 7 0"; then
+    echo "FAIL: ti_step12_suite_elf mismatch (expected '305419896 13330 13330 48271 182605794 2 2 7 0', got '$s12_flat')"
+    exit 1
+fi
+echo "  PASS (std_endian, std_rand, std_graph)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
