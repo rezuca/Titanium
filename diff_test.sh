@@ -1876,4 +1876,42 @@ if ! printf '%s\n' "$s30_flat" | grep -q -- "44 1 1 1 4 192000 1000 8 1 1 1 4 40
 fi
 echo "  PASS (std_wav, std_png, std_ipv4)"
 
+# Smoke test for std_bmp.ti, std_arp.ti, std_tls.ti
+cat std_bmp.ti std_arp.ti std_tls.ti > "$T/ti_step31_suite.ti"
+cat >> "$T/ti_step31_suite.ti" << 'TISRC'
+print(bmp_file_header_size())
+print(bmp_info_header_size())
+print(bmp_is_magic(66, 77))
+print(bmp_row_stride(5, 24))
+print(bmp_pixel_array_size(5, 2, 24))
+print(bmp_total_size(5, 2, 24))
+print(bmp_is_top_down(-10))
+print(arp_packet_len())
+print(arp_is_ipv4_over_eth(1, 2048, 6, 4))
+print(arp_is_request(1))
+print(arp_is_rarp_op(3))
+print(tls_header_len())
+print(tls_is_handshake(22))
+print(tls_is_app_data(23))
+print(tls_is_version_12(3, 3))
+print(tls_is_version_13(3, 4))
+print(tls_is_valid_record_len(16384))
+print(tls_total_record_len(100))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step31_suite.ti" -o "$T/ti_step31_suite_elf"
+set +e
+s31_out="$("$T/ti_step31_suite_elf")"
+s31_rc=$?
+set -e
+if [ "$s31_rc" -ne 0 ]; then
+    echo "FAIL: ti_step31_suite_elf exited $s31_rc (stdout: '$s31_out')"
+    exit 1
+fi
+s31_flat="$(printf '%s\n' "$s31_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s31_flat" | grep -q -- "14 40 1 16 32 86 1 28 1 1 1 5 1 1 1 1 1 105"; then
+    echo "FAIL: ti_step31_suite_elf mismatch (expected '14 40 1 16 32 86 1 28 1 1 1 5 1 1 1 1 1 105', got '$s31_flat')"
+    exit 1
+fi
+echo "  PASS (std_bmp, std_arp, std_tls)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

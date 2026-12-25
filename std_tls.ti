@@ -1,0 +1,45 @@
+// std_tls.ti — Freestanding TLS record-layer header constants and predicates (zero libc, IR-safe)
+
+fn tls_header_len() -> int {
+    return 5
+}
+
+fn tls_is_change_cipher(ct: int) -> int {
+    if ct == 20 { return 1 }
+    return 0
+}
+
+fn tls_is_alert(ct: int) -> int {
+    if ct == 21 { return 1 }
+    return 0
+}
+
+fn tls_is_handshake(ct: int) -> int {
+    if ct == 22 { return 1 }
+    return 0
+}
+
+fn tls_is_app_data(ct: int) -> int {
+    if ct == 23 { return 1 }
+    return 0
+}
+
+fn tls_is_version_12(maj: int, min: int) -> int {
+    if maj == 3 and min == 3 { return 1 }
+    return 0
+}
+
+fn tls_is_version_13(maj: int, min: int) -> int {
+    if maj == 3 and min == 4 { return 1 }
+    return 0
+}
+
+fn tls_is_valid_record_len(payload_len: int) -> int {
+    if payload_len >= 0 and payload_len <= 16384 { return 1 }
+    return 0
+}
+
+fn tls_total_record_len(payload_len: int) -> int {
+    if payload_len < 0 { return 0 }
+    return 5 + payload_len
+}

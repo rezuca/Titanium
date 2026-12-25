@@ -1,0 +1,45 @@
+// std_arp.ti — Freestanding ARP/RARP packet header constants and predicates (zero libc, IR-safe)
+
+fn arp_packet_len() -> int {
+    return 28
+}
+
+fn arp_is_ethernet(htype: int) -> int {
+    if htype == 1 { return 1 }
+    return 0
+}
+
+fn arp_is_ipv4(ptype: int) -> int {
+    if ptype == 2048 { return 1 }
+    return 0
+}
+
+fn arp_is_request(oper: int) -> int {
+    if oper == 1 { return 1 }
+    return 0
+}
+
+fn arp_is_reply(oper: int) -> int {
+    if oper == 2 { return 1 }
+    return 0
+}
+
+fn arp_is_valid_hlen(hlen: int) -> int {
+    if hlen == 6 { return 1 }
+    return 0
+}
+
+fn arp_is_valid_plen(plen: int) -> int {
+    if plen == 4 { return 1 }
+    return 0
+}
+
+fn arp_is_ipv4_over_eth(htype: int, ptype: int, hlen: int, plen: int) -> int {
+    if htype == 1 and ptype == 2048 and hlen == 6 and plen == 4 { return 1 }
+    return 0
+}
+
+fn arp_is_rarp_op(oper: int) -> int {
+    if oper == 3 or oper == 4 { return 1 }
+    return 0
+}

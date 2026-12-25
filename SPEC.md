@@ -164,3 +164,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_wav.ti`: RIFF/WAV header constants, `RIFF`/`WAVE`/`fmt `/`data` chunk checks, PCM flag, block align, byte rate, and duration helpers.
 - `std_png.ti`: PNG 8-byte signature checks, `IHDR`/`IDAT`/`IEND` chunk classifiers, valid bit-depth/color-type channel mapping, and scanline sizing.
 - `std_ipv4.ti`: IPv4 header size, version/loopback/RFC1918 private/link-local/multicast classifiers, CIDR prefix validation, host count, and octet packing.
+- `std_bmp.ti`: BMP/DIB header constants, `BM` magic check, 4-byte aligned row stride, pixel-array/total sizing, and top-down height flag.
+- `std_arp.ti`: ARP/RARP packet length, Ethernet/IPv4 hardware/protocol checks, request/reply/RARP opcodes, and address-length predicates.
+- `std_tls.ti`: TLS record-layer header length, content-type classifiers (`change_cipher`, `alert`, `handshake`, `app_data`), version checks (`1.2`/`1.3`), and record sizing.

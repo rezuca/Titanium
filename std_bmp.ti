@@ -1,0 +1,45 @@
+// std_bmp.ti — Freestanding BMP/DIB header constants and row-stride sizing helpers (zero libc, IR-safe)
+
+fn bmp_file_header_size() -> int {
+    return 14
+}
+
+fn bmp_info_header_size() -> int {
+    return 40
+}
+
+fn bmp_is_magic(b0: int, b1: int) -> int {
+    if b0 == 66 and b1 == 77 { return 1 }
+    return 0
+}
+
+fn bmp_is_uncompressed(compression: int) -> int {
+    if compression == 0 { return 1 }
+    return 0
+}
+
+fn bmp_is_valid_bpp(bpp: int) -> int {
+    if bpp == 1 or bpp == 4 or bpp == 8 or bpp == 16 or bpp == 24 or bpp == 32 { return 1 }
+    return 0
+}
+
+fn bmp_row_stride(width: int, bpp: int) -> int {
+    if width <= 0 or bpp <= 0 { return 0 }
+    return ((width * bpp + 31) / 32) * 4
+}
+
+fn bmp_pixel_array_size(width: int, height: int, bpp: int) -> int {
+    if height < 0 {
+        return bmp_row_stride(width, bpp) * (0 - height)
+    }
+    return bmp_row_stride(width, bpp) * height
+}
+
+fn bmp_total_size(width: int, height: int, bpp: int) -> int {
+    return 54 + bmp_pixel_array_size(width, height, bpp)
+}
+
+fn bmp_is_top_down(height: int) -> int {
+    if height < 0 { return 1 }
+    return 0
+}
