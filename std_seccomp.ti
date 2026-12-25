@@ -1,0 +1,38 @@
+// std_seccomp.ti — Freestanding Linux seccomp-BPF action codes, insn size, and audit-arch constants (zero libc, IR-safe)
+
+fn sec_ret_kill_process() -> int {
+    return 2147483648
+}
+
+fn sec_ret_trap() -> int {
+    return 196608
+}
+
+fn sec_ret_errno() -> int {
+    return 327680
+}
+
+fn sec_ret_log() -> int {
+    return 2147221504
+}
+
+fn sec_ret_allow() -> int {
+    return 2147418112
+}
+
+fn sec_insn_size() -> int {
+    return 8
+}
+
+fn sec_audit_arch_x86_64() -> int {
+    return 3221225534
+}
+
+fn sec_audit_arch_arm64() -> int {
+    return 3221225655
+}
+
+fn sec_is_allow(action: int) -> int {
+    if action == 2147418112 { return 1 }
+    return 0
+}

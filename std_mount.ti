@@ -1,0 +1,38 @@
+// std_mount.ti — Freestanding Linux mount(2) MS_* flag constants and arithmetic membership helpers (zero libc, IR-safe)
+
+fn mnt_flag_rdonly() -> int {
+    return 1
+}
+
+fn mnt_flag_nosuid() -> int {
+    return 2
+}
+
+fn mnt_flag_nodev() -> int {
+    return 4
+}
+
+fn mnt_flag_noexec() -> int {
+    return 8
+}
+
+fn mnt_flag_remount() -> int {
+    return 32
+}
+
+fn mnt_flag_bind() -> int {
+    return 4096
+}
+
+fn mnt_flag_rec() -> int {
+    return 16384
+}
+
+fn mnt_flag_private() -> int {
+    return 262144
+}
+
+fn mnt_has_flag(flags: int, flag: int) -> int {
+    if flags < 0 or flag <= 0 { return 0 }
+    return (flags / flag) % 2
+}

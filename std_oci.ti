@@ -1,0 +1,48 @@
+// std_oci.ti — Freestanding OCI container runtime lifecycle, exit-code, and layer-budget helpers (zero libc, IR-safe)
+
+fn oci_is_valid_schema(ver: int) -> int {
+    if ver == 2 { return 1 }
+    return 0
+}
+
+fn oci_is_valid_exit_code(code: int) -> int {
+    if code >= 0 and code <= 255 { return 1 }
+    return 0
+}
+
+fn oci_is_oom_exit(code: int) -> int {
+    if code == 137 { return 1 }
+    return 0
+}
+
+fn oci_is_sigkill_exit(code: int) -> int {
+    if code == 137 { return 1 }
+    return 0
+}
+
+fn oci_is_sigterm_exit(code: int) -> int {
+    if code == 143 { return 1 }
+    return 0
+}
+
+fn oci_is_created_state(state_id: int) -> int {
+    if state_id == 1 { return 1 }
+    return 0
+}
+
+fn oci_is_running_state(state_id: int) -> int {
+    if state_id == 2 { return 1 }
+    return 0
+}
+
+fn oci_is_stopped_state(state_id: int) -> int {
+    if state_id == 3 { return 1 }
+    return 0
+}
+
+fn oci_layer_budget_mib(bytes: int, max_mib: int) -> int {
+    if bytes < 0 or max_mib <= 0 { return 0 }
+    let used_mib = (bytes + 1048575) / 1048576
+    if used_mib <= max_mib { return 1 }
+    return 0
+}

@@ -2139,4 +2139,41 @@ if ! printf '%s\n' "$s37_flat" | grep -q -- "1 5 50000 5000 1 800 1 131072 67108
 fi
 echo "  PASS (std_cgroup, std_ns, std_cap)"
 
+# Smoke test for std_seccomp.ti, std_mount.ti, std_oci.ti
+cat std_seccomp.ti std_mount.ti std_oci.ti > "$T/ti_step38_suite.ti"
+cat >> "$T/ti_step38_suite.ti" << 'TISRC'
+print(sec_insn_size())
+print(sec_is_allow(sec_ret_allow()))
+print(sec_audit_arch_x86_64())
+print(sec_audit_arch_arm64())
+print(mnt_flag_rdonly())
+print(mnt_flag_nosuid())
+print(mnt_flag_nodev())
+print(mnt_flag_noexec())
+print(mnt_flag_bind())
+print(mnt_flag_private())
+print(mnt_has_flag(mnt_flag_rdonly() + mnt_flag_nosuid() + mnt_flag_noexec(), mnt_flag_noexec()))
+print(oci_is_valid_schema(2))
+print(oci_is_valid_exit_code(143))
+print(oci_is_oom_exit(137))
+print(oci_is_sigterm_exit(143))
+print(oci_is_running_state(2))
+print(oci_layer_budget_mib(2097152, 4))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step38_suite.ti" -o "$T/ti_step38_suite_elf"
+set +e
+s38_out="$("$T/ti_step38_suite_elf")"
+s38_rc=$?
+set -e
+if [ "$s38_rc" -ne 0 ]; then
+    echo "FAIL: ti_step38_suite_elf exited $s38_rc (stdout: '$s38_out')"
+    exit 1
+fi
+s38_flat="$(printf '%s\n' "$s38_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s38_flat" | grep -q -- "8 1 3221225534 3221225655 1 2 4 8 4096 262144 1 1 1 1 1 1 1"; then
+    echo "FAIL: ti_step38_suite_elf mismatch (expected '8 1 3221225534 3221225655 1 2 4 8 4096 262144 1 1 1 1 1 1 1', got '$s38_flat')"
+    exit 1
+fi
+echo "  PASS (std_seccomp, std_mount, std_oci)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

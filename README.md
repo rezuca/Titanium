@@ -214,3 +214,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_cgroup.ti`: Linux cgroup v2 CPU quota/period math, KiB/MiB memory conversion, high-watermark, PID limit, and OOM-risk checks.
 - `std_ns.ti`: Linux `clone(2)` namespace flags (`time`, `mnt`, `cgroup`, `uts`, `ipc`, `user`, `pid`, `net`) and arithmetic membership helper.
 - `std_cap.ti`: Linux capability bit indices (`CHOWN`, `NET_BIND_SERVICE`, `NET_ADMIN`, `SYS_CHROOT`, `SYS_ADMIN`) and 32-bit word/mask helpers.
+- `std_seccomp.ti`: Linux seccomp-BPF action return codes, instruction size, x86-64/ARM64 audit-arch constants, and allow predicate.
+- `std_mount.ti`: Linux `mount(2)` `MS_*` flag constants (`RDONLY`, `NOSUID`, `NODEV`, `NOEXEC`, `REMOUNT`, `BIND`, `REC`, `PRIVATE`) and membership helper.
+- `std_oci.ti`: OCI schema/exit-code validation, OOM/SIGKILL/SIGTERM checks, container lifecycle state predicates, and layer MiB budget check.
