@@ -1,0 +1,39 @@
+// std_rlimit.ti — Freestanding Linux getrlimit/setrlimit resource constants and checks (zero libc, IR-safe)
+
+fn rlim_cpu() -> int {
+    return 0
+}
+
+fn rlim_fsize() -> int {
+    return 1
+}
+
+fn rlim_data() -> int {
+    return 2
+}
+
+fn rlim_stack() -> int {
+    return 3
+}
+
+fn rlim_core() -> int {
+    return 4
+}
+
+fn rlim_nproc() -> int {
+    return 6
+}
+
+fn rlim_nofile() -> int {
+    return 7
+}
+
+fn rlim_as() -> int {
+    return 9
+}
+
+fn rlim_is_within(val: int, soft_limit: int) -> int {
+    if val < 0 or soft_limit < 0 { return 0 }
+    if val <= soft_limit { return 1 }
+    return 0
+}

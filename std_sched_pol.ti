@@ -1,0 +1,40 @@
+// std_sched_pol.ti — Freestanding Linux scheduling policy constants and priority/nice validators (zero libc, IR-safe)
+
+fn spol_other() -> int {
+    return 0
+}
+
+fn spol_fifo() -> int {
+    return 1
+}
+
+fn spol_rr() -> int {
+    return 2
+}
+
+fn spol_batch() -> int {
+    return 3
+}
+
+fn spol_idle() -> int {
+    return 5
+}
+
+fn spol_deadline() -> int {
+    return 6
+}
+
+fn spol_is_realtime(policy: int) -> int {
+    if policy == 1 or policy == 2 or policy == 6 { return 1 }
+    return 0
+}
+
+fn spol_is_valid_nice(nice: int) -> int {
+    if nice >= -20 and nice <= 19 { return 1 }
+    return 0
+}
+
+fn spol_is_valid_rt_prio(prio: int) -> int {
+    if prio >= 1 and prio <= 99 { return 1 }
+    return 0
+}

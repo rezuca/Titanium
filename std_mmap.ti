@@ -1,0 +1,40 @@
+// std_mmap.ti — Freestanding Linux mmap(2) protection/mapping flags and alignment helpers (zero libc, IR-safe)
+
+fn mmap_prot_none() -> int {
+    return 0
+}
+
+fn mmap_prot_read() -> int {
+    return 1
+}
+
+fn mmap_prot_write() -> int {
+    return 2
+}
+
+fn mmap_prot_exec() -> int {
+    return 4
+}
+
+fn mmap_map_shared() -> int {
+    return 1
+}
+
+fn mmap_map_private() -> int {
+    return 2
+}
+
+fn mmap_map_anonymous() -> int {
+    return 32
+}
+
+fn mmap_has_flag(flags: int, flag: int) -> int {
+    if flags < 0 or flag <= 0 { return 0 }
+    return (flags / flag) % 2
+}
+
+fn mmap_is_page_aligned(addr: int) -> int {
+    if addr < 0 { return 0 }
+    if addr % 4096 == 0 { return 1 }
+    return 0
+}

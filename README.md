@@ -220,3 +220,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_epoll.ti`: Linux `epoll` event flags (`IN`, `OUT`, `ERR`, `HUP`, `RDHUP`, `ONESHOT`, `ET`), membership helper, and `ctl` op validator.
 - `std_socket.ti`: POSIX/Linux socket address families (`AF_UNIX`, `AF_INET`, `AF_INET6`), types (`STREAM`, `DGRAM`, `RAW`), and shutdown constants.
 - `std_fd.ti`: POSIX standard file descriptors (`0`/`1`/`2`), `open(2)` flags (`RDONLY`, `WRONLY`, `RDWR`, `CREAT`, `TRUNC`), and stdio predicate.
+- `std_mmap.ti`: Linux `mmap(2)` protection/mapping flags (`PROT_*`, `MAP_*`), flag membership check, and 4K page-alignment predicate.
+- `std_rlimit.ti`: Linux `getrlimit`/`setrlimit` resource IDs (`CPU`, `FSIZE`, `DATA`, `STACK`, `CORE`, `NPROC`, `NOFILE`, `AS`) and limit check.
+- `std_sched_pol.ti`: Linux scheduling policies (`OTHER`, `FIFO`, `RR`, `BATCH`, `IDLE`, `DEADLINE`), realtime predicate, and nice/RT-priority validators.

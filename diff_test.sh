@@ -2215,4 +2215,43 @@ if ! printf '%s\n' "$s39_flat" | grep -q -- "1 4 8 16 8192 1 1 1 2 10 1 2 2 0 1 
 fi
 echo "  PASS (std_epoll, std_socket, std_fd)"
 
+# Smoke test for std_mmap.ti, std_rlimit.ti, std_sched_pol.ti
+cat std_mmap.ti std_rlimit.ti std_sched_pol.ti > "$T/ti_step40_suite.ti"
+cat >> "$T/ti_step40_suite.ti" << 'TISRC'
+print(mmap_prot_read())
+print(mmap_prot_write())
+print(mmap_prot_exec())
+print(mmap_map_private())
+print(mmap_map_anonymous())
+print(mmap_has_flag(mmap_map_private() + mmap_map_anonymous(), mmap_map_anonymous()))
+print(mmap_is_page_aligned(8192))
+print(rlim_cpu())
+print(rlim_stack())
+print(rlim_nproc())
+print(rlim_nofile())
+print(rlim_as())
+print(rlim_is_within(512, 1024))
+print(spol_other())
+print(spol_fifo())
+print(spol_rr())
+print(spol_is_realtime(2))
+print(spol_is_valid_nice(-10))
+print(spol_is_valid_rt_prio(50))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step40_suite.ti" -o "$T/ti_step40_suite_elf"
+set +e
+s40_out="$("$T/ti_step40_suite_elf")"
+s40_rc=$?
+set -e
+if [ "$s40_rc" -ne 0 ]; then
+    echo "FAIL: ti_step40_suite_elf exited $s40_rc (stdout: '$s40_out')"
+    exit 1
+fi
+s40_flat="$(printf '%s\n' "$s40_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s40_flat" | grep -q -- "1 2 4 2 32 1 1 0 3 6 7 9 1 0 1 2 1 1 1"; then
+    echo "FAIL: ti_step40_suite_elf mismatch (expected '1 2 4 2 32 1 1 0 3 6 7 9 1 0 1 2 1 1 1', got '$s40_flat')"
+    exit 1
+fi
+echo "  PASS (std_mmap, std_rlimit, std_sched_pol)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
