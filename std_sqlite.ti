@@ -1,0 +1,46 @@
+// std_sqlite.ti — Freestanding SQLite3 file header and B-tree page-type predicates (zero libc, IR-safe)
+
+fn sq3_header_size() -> int {
+    return 100
+}
+
+fn sq3_is_magic_head(b0: int, b1: int, b2: int, b3: int, b4: int, b5: int) -> int {
+    if b0 == 83 and b1 == 81 and b2 == 76 and b3 == 105 and b4 == 116 and b5 == 101 { return 1 }
+    return 0
+}
+
+fn sq3_is_valid_page_size(sz: int) -> int {
+    if sz == 512 or sz == 1024 or sz == 2048 or sz == 4096 { return 1 }
+    if sz == 8192 or sz == 16384 or sz == 32768 or sz == 65536 { return 1 }
+    return 0
+}
+
+fn sq3_is_wal_mode(write_ver: int, read_ver: int) -> int {
+    if write_ver == 2 and read_ver == 2 { return 1 }
+    return 0
+}
+
+fn sq3_is_utf8(enc: int) -> int {
+    if enc == 1 { return 1 }
+    return 0
+}
+
+fn sq3_is_interior_index(ptype: int) -> int {
+    if ptype == 2 { return 1 }
+    return 0
+}
+
+fn sq3_is_interior_table(ptype: int) -> int {
+    if ptype == 5 { return 1 }
+    return 0
+}
+
+fn sq3_is_leaf_index(ptype: int) -> int {
+    if ptype == 10 { return 1 }
+    return 0
+}
+
+fn sq3_is_leaf_table(ptype: int) -> int {
+    if ptype == 13 { return 1 }
+    return 0
+}

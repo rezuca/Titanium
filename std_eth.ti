@@ -1,0 +1,43 @@
+// std_eth.ti — Freestanding Ethernet II frame constants, EtherType, and MAC classifiers (zero libc, IR-safe)
+
+fn eth_header_len() -> int {
+    return 14
+}
+
+fn eth_vlan_header_len() -> int {
+    return 18
+}
+
+fn eth_min_frame_len() -> int {
+    return 60
+}
+
+fn eth_is_ipv4(ethertype: int) -> int {
+    if ethertype == 2048 { return 1 }
+    return 0
+}
+
+fn eth_is_arp(ethertype: int) -> int {
+    if ethertype == 2054 { return 1 }
+    return 0
+}
+
+fn eth_is_vlan(ethertype: int) -> int {
+    if ethertype == 33024 { return 1 }
+    return 0
+}
+
+fn eth_is_ipv6(ethertype: int) -> int {
+    if ethertype == 34525 { return 1 }
+    return 0
+}
+
+fn eth_is_multicast_mac(b0: int) -> int {
+    if b0 < 0 { return 0 }
+    return b0 % 2
+}
+
+fn eth_is_broadcast_mac(b0: int, b1: int, b2: int, b3: int, b4: int, b5: int) -> int {
+    if b0 == 255 and b1 == 255 and b2 == 255 and b3 == 255 and b4 == 255 and b5 == 255 { return 1 }
+    return 0
+}

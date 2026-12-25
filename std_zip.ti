@@ -1,0 +1,43 @@
+// std_zip.ti — Freestanding PKZIP record signatures, header constants, and method predicates (zero libc, IR-safe)
+
+fn zip_lfh_size() -> int {
+    return 30
+}
+
+fn zip_cdh_size() -> int {
+    return 46
+}
+
+fn zip_eocd_size() -> int {
+    return 22
+}
+
+fn zip_is_lfh_sig(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 80 and b1 == 75 and b2 == 3 and b3 == 4 { return 1 }
+    return 0
+}
+
+fn zip_is_cdh_sig(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 80 and b1 == 75 and b2 == 1 and b3 == 2 { return 1 }
+    return 0
+}
+
+fn zip_is_eocd_sig(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 80 and b1 == 75 and b2 == 5 and b3 == 6 { return 1 }
+    return 0
+}
+
+fn zip_is_stored(method: int) -> int {
+    if method == 0 { return 1 }
+    return 0
+}
+
+fn zip_is_deflated(method: int) -> int {
+    if method == 8 { return 1 }
+    return 0
+}
+
+fn zip_lfh_total_header(name_len: int, extra_len: int) -> int {
+    if name_len < 0 or extra_len < 0 { return 0 }
+    return 30 + name_len + extra_len
+}

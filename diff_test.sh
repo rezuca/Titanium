@@ -1914,4 +1914,41 @@ if ! printf '%s\n' "$s31_flat" | grep -q -- "14 40 1 16 32 86 1 28 1 1 1 5 1 1 1
 fi
 echo "  PASS (std_bmp, std_arp, std_tls)"
 
+# Smoke test for std_zip.ti, std_eth.ti, std_sqlite.ti
+cat std_zip.ti std_eth.ti std_sqlite.ti > "$T/ti_step32_suite.ti"
+cat >> "$T/ti_step32_suite.ti" << 'TISRC'
+print(zip_lfh_size())
+print(zip_cdh_size())
+print(zip_eocd_size())
+print(zip_is_lfh_sig(80, 75, 3, 4))
+print(zip_is_eocd_sig(80, 75, 5, 6))
+print(zip_is_deflated(8))
+print(zip_lfh_total_header(12, 4))
+print(eth_header_len())
+print(eth_is_ipv4(2048))
+print(eth_is_vlan(33024))
+print(eth_is_ipv6(34525))
+print(eth_is_broadcast_mac(255, 255, 255, 255, 255, 255))
+print(sq3_header_size())
+print(sq3_is_magic_head(83, 81, 76, 105, 116, 101))
+print(sq3_is_valid_page_size(4096))
+print(sq3_is_wal_mode(2, 2))
+print(sq3_is_leaf_table(13))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step32_suite.ti" -o "$T/ti_step32_suite_elf"
+set +e
+s32_out="$("$T/ti_step32_suite_elf")"
+s32_rc=$?
+set -e
+if [ "$s32_rc" -ne 0 ]; then
+    echo "FAIL: ti_step32_suite_elf exited $s32_rc (stdout: '$s32_out')"
+    exit 1
+fi
+s32_flat="$(printf '%s\n' "$s32_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s32_flat" | grep -q -- "30 46 22 1 1 1 46 14 1 1 1 1 100 1 1 1 1"; then
+    echo "FAIL: ti_step32_suite_elf mismatch (expected '30 46 22 1 1 1 46 14 1 1 1 1 100 1 1 1 1', got '$s32_flat')"
+    exit 1
+fi
+echo "  PASS (std_zip, std_eth, std_sqlite)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

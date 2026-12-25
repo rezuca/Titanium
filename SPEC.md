@@ -167,3 +167,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_bmp.ti`: BMP/DIB header constants, `BM` magic check, 4-byte aligned row stride, pixel-array/total sizing, and top-down height flag.
 - `std_arp.ti`: ARP/RARP packet length, Ethernet/IPv4 hardware/protocol checks, request/reply/RARP opcodes, and address-length predicates.
 - `std_tls.ti`: TLS record-layer header length, content-type classifiers (`change_cipher`, `alert`, `handshake`, `app_data`), version checks (`1.2`/`1.3`), and record sizing.
+- `std_zip.ti`: PKZIP local-file/central-directory/EOCD record sizes, signature predicates, stored/DEFLATE method checks, and header sizing.
+- `std_eth.ti`: Ethernet II header/minimum frame constants, EtherType predicates (IPv4, ARP, 802.1Q VLAN, IPv6), and multicast/broadcast MAC checks.
+- `std_sqlite.ti`: SQLite3 100-byte header magic check, valid page sizes, WAL/UTF-8 flags, and B-tree interior/leaf page-type classifiers.
