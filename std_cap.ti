@@ -1,0 +1,47 @@
+// std_cap.ti — Freestanding Linux capability bit indices and mask-word helpers (zero libc, IR-safe)
+
+fn cap_chown() -> int {
+    return 0
+}
+
+fn cap_net_bind_service() -> int {
+    return 10
+}
+
+fn cap_net_admin() -> int {
+    return 12
+}
+
+fn cap_sys_chroot() -> int {
+    return 18
+}
+
+fn cap_sys_admin() -> int {
+    return 21
+}
+
+fn cap_is_valid_bit(bit: int) -> int {
+    if bit >= 0 and bit <= 40 { return 1 }
+    return 0
+}
+
+fn cap_word_index(bit: int) -> int {
+    if bit < 0 { return 0 }
+    return bit / 32
+}
+
+fn cap_bit_offset(bit: int) -> int {
+    if bit < 0 { return 0 }
+    return bit % 32
+}
+
+fn cap_mask_has(mask: int, bit: int) -> int {
+    if mask < 0 or bit < 0 or bit > 31 { return 0 }
+    let mut div = 1
+    let mut i = 0
+    while i < bit {
+        div = div * 2
+        i = i + 1
+    }
+    return (mask / div) % 2
+}

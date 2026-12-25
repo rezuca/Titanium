@@ -1,0 +1,38 @@
+// std_ns.ti — Freestanding Linux clone(2) namespace flag constants and membership helpers (zero libc, IR-safe)
+
+fn ns_flag_time() -> int {
+    return 128
+}
+
+fn ns_flag_mnt() -> int {
+    return 131072
+}
+
+fn ns_flag_cgroup() -> int {
+    return 33554432
+}
+
+fn ns_flag_uts() -> int {
+    return 67108864
+}
+
+fn ns_flag_ipc() -> int {
+    return 134217728
+}
+
+fn ns_flag_user() -> int {
+    return 268435456
+}
+
+fn ns_flag_pid() -> int {
+    return 536870912
+}
+
+fn ns_flag_net() -> int {
+    return 1073741824
+}
+
+fn ns_has_flag(flags: int, flag: int) -> int {
+    if flags < 0 or flag <= 0 { return 0 }
+    return (flags / flag) % 2
+}

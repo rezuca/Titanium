@@ -2101,4 +2101,42 @@ if ! printf '%s\n' "$s36_flat" | grep -q -- "16 4096 1 1 1 1 4096 8192 3 2 1 1 9
 fi
 echo "  PASS (std_idt, std_paging, std_ps2)"
 
+# Smoke test for std_cgroup.ti, std_ns.ti, std_cap.ti
+cat std_cgroup.ti std_ns.ti std_cap.ti > "$T/ti_step37_suite.ti"
+cat >> "$T/ti_step37_suite.ti" << 'TISRC'
+print(cg_is_max_limit(-1))
+print(cg_bytes_to_mib(5242880))
+print(cg_cpu_quota_us(50, 100000))
+print(cg_cpu_pct_x100(50000, 100000))
+print(cg_pids_exceeded(64, 64))
+print(cg_mem_high_water(1000, 80))
+print(cg_is_oom_risk(950, 1000))
+print(ns_flag_mnt())
+print(ns_flag_uts())
+print(ns_flag_pid())
+print(ns_flag_net())
+print(ns_has_flag(ns_flag_pid() + ns_flag_net(), ns_flag_pid()))
+print(cap_net_bind_service())
+print(cap_sys_admin())
+print(cap_is_valid_bit(40))
+print(cap_word_index(35))
+print(cap_bit_offset(35))
+print(cap_mask_has(1024, 10))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step37_suite.ti" -o "$T/ti_step37_suite_elf"
+set +e
+s37_out="$("$T/ti_step37_suite_elf")"
+s37_rc=$?
+set -e
+if [ "$s37_rc" -ne 0 ]; then
+    echo "FAIL: ti_step37_suite_elf exited $s37_rc (stdout: '$s37_out')"
+    exit 1
+fi
+s37_flat="$(printf '%s\n' "$s37_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s37_flat" | grep -q -- "1 5 50000 5000 1 800 1 131072 67108864 536870912 1073741824 1 10 21 1 1 3 1"; then
+    echo "FAIL: ti_step37_suite_elf mismatch (expected '1 5 50000 5000 1 800 1 131072 67108864 536870912 1073741824 1 10 21 1 1 3 1', got '$s37_flat')"
+    exit 1
+fi
+echo "  PASS (std_cgroup, std_ns, std_cap)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

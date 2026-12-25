@@ -1,0 +1,48 @@
+// std_cgroup.ti — Freestanding Linux cgroup v2 CPU/memory/PID quota helpers (zero libc, IR-safe)
+
+fn cg_is_max_limit(val: int) -> int {
+    if val < 0 { return 1 }
+    return 0
+}
+
+fn cg_bytes_to_kib(bytes: int) -> int {
+    if bytes <= 0 { return 0 }
+    return bytes / 1024
+}
+
+fn cg_bytes_to_mib(bytes: int) -> int {
+    if bytes <= 0 { return 0 }
+    return bytes / 1048576
+}
+
+fn cg_is_valid_period(period_us: int) -> int {
+    if period_us >= 1000 and period_us <= 1000000 { return 1 }
+    return 0
+}
+
+fn cg_cpu_quota_us(pct: int, period_us: int) -> int {
+    if pct <= 0 or period_us <= 0 { return 0 }
+    return (pct * period_us) / 100
+}
+
+fn cg_cpu_pct_x100(quota_us: int, period_us: int) -> int {
+    if quota_us <= 0 or period_us <= 0 { return 0 }
+    return (quota_us * 10000) / period_us
+}
+
+fn cg_pids_exceeded(current: int, max_pids: int) -> int {
+    if max_pids < 0 { return 0 }
+    if current >= max_pids { return 1 }
+    return 0
+}
+
+fn cg_mem_high_water(max_bytes: int, pct: int) -> int {
+    if max_bytes <= 0 or pct <= 0 or pct > 100 { return 0 }
+    return (max_bytes / 100) * pct
+}
+
+fn cg_is_oom_risk(current_bytes: int, max_bytes: int) -> int {
+    if max_bytes <= 0 or current_bytes < 0 { return 0 }
+    if current_bytes * 100 >= max_bytes * 90 { return 1 }
+    return 0
+}

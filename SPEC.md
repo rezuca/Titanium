@@ -182,3 +182,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_idt.ti`: x86-64 IDT entry/table sizing, CPU exception/IRQ vector classification, error-code check, double-fault/GPF/page-fault predicates.
 - `std_paging.ti`: x86-64 4-level paging (`PML4`/`PDPT`/`PD`/`PT`) index extraction, 4K page alignment helpers, and PTE present flag check.
 - `std_ps2.ti`: PS/2 controller ports (`0x60`/`0x64`), output/input buffer status flags, and Set-1 make/break scancode helpers.
+- `std_cgroup.ti`: Linux cgroup v2 CPU quota/period math, KiB/MiB memory conversion, high-watermark, PID limit, and OOM-risk checks.
+- `std_ns.ti`: Linux `clone(2)` namespace flags (`time`, `mnt`, `cgroup`, `uts`, `ipc`, `user`, `pid`, `net`) and arithmetic membership helper.
+- `std_cap.ti`: Linux capability bit indices (`CHOWN`, `NET_BIND_SERVICE`, `NET_ADMIN`, `SYS_CHROOT`, `SYS_ADMIN`) and 32-bit word/mask helpers.
