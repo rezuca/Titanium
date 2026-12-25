@@ -1,0 +1,44 @@
+// std_elf.ti — Freestanding ELF64 header constants and architecture helpers (zero libc, IR-safe)
+
+fn elf_header_size() -> int {
+    return 64
+}
+
+fn elf_phdr_size() -> int {
+    return 56
+}
+
+fn elf_is_class64(ei_class: int) -> int {
+    if ei_class == 2 { return 1 }
+    return 0
+}
+
+fn elf_is_little_endian(ei_data: int) -> int {
+    if ei_data == 1 { return 1 }
+    return 0
+}
+
+fn elf_is_exec_type(e_type: int) -> int {
+    if e_type == 2 { return 1 }
+    return 0
+}
+
+fn elf_is_dyn_type(e_type: int) -> int {
+    if e_type == 3 { return 1 }
+    return 0
+}
+
+fn elf_is_x86_64(e_machine: int) -> int {
+    if e_machine == 62 { return 1 }
+    return 0
+}
+
+fn elf_is_arm64(e_machine: int) -> int {
+    if e_machine == 183 { return 1 }
+    return 0
+}
+
+fn elf_is_riscv64(e_machine: int) -> int {
+    if e_machine == 243 { return 1 }
+    return 0
+}

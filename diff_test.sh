@@ -1765,4 +1765,40 @@ if ! printf '%s\n' "$s27_flat" | grep -q -- "1472 1 1 9030 2 1024 424 493 1 1 1 
 fi
 echo "  PASS (std_udp, std_tar, std_errno)"
 
+# Smoke test for std_icmp.ti, std_elf.ti, std_wasm.ti
+cat std_icmp.ti std_elf.ti std_wasm.ti > "$T/ti_step28_suite.ti"
+cat >> "$T/ti_step28_suite.ti" << 'TISRC'
+print(icmp_header_len())
+print(icmp_payload_len(28))
+print(icmp_is_echo_req(8))
+print(icmp_is_error_type(3))
+print(icmp_is_info_type(0))
+print(elf_header_size())
+print(elf_phdr_size())
+print(elf_is_class64(2))
+print(elf_is_x86_64(62))
+print(elf_is_arm64(183))
+print(elf_is_riscv64(243))
+print(wasm_header_size())
+print(wasm_is_version1(1, 0, 0, 0))
+print(wasm_is_code_section(10))
+print(wasm_is_valtype_i64(126))
+print(wasm_page_bytes(2))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step28_suite.ti" -o "$T/ti_step28_suite_elf"
+set +e
+s28_out="$("$T/ti_step28_suite_elf")"
+s28_rc=$?
+set -e
+if [ "$s28_rc" -ne 0 ]; then
+    echo "FAIL: ti_step28_suite_elf exited $s28_rc (stdout: '$s28_out')"
+    exit 1
+fi
+s28_flat="$(printf '%s\n' "$s28_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s28_flat" | grep -q -- "8 20 1 1 1 64 56 1 1 1 1 8 1 1 1 131072"; then
+    echo "FAIL: ti_step28_suite_elf mismatch (expected '8 20 1 1 1 64 56 1 1 1 1 8 1 1 1 131072', got '$s28_flat')"
+    exit 1
+fi
+echo "  PASS (std_icmp, std_elf, std_wasm)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

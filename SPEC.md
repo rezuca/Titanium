@@ -155,3 +155,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_udp.ti`: UDP header/payload sizing, MTU payload, port class predicates, and 16-bit checksum carry fold.
 - `std_tar.ti`: POSIX ustar TAR 512-byte block/padding math, octal parsing, zero-block check, and entry type predicates.
 - `std_errno.ti`: Linux/POSIX `errno` classification (retryable, perm, not-found, io, invalid, net) and `-errno` syscall return decoding.
+- `std_icmp.ti`: ICMP message type classification (echo request/reply, dest unreachable, redirect, time exceeded, error/info) and header/payload length helpers.
+- `std_elf.ti`: ELF64 header/program-header size constants, class/endianness/type predicates, and architecture ID checks (x86-64, ARM64, RISC-V 64).
+- `std_wasm.ti`: WebAssembly binary header/version checks, section ID classifiers (export, code, valid range), valtype predicates (`i32`/`i64`/`f32`/`f64`), and linear memory page sizing.

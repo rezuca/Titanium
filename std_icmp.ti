@@ -1,0 +1,45 @@
+// std_icmp.ti — Freestanding ICMP message type classification and header helpers (zero libc, IR-safe)
+
+fn icmp_header_len() -> int {
+    return 8
+}
+
+fn icmp_payload_len(total_len: int) -> int {
+    if total_len <= 8 { return 0 }
+    return total_len - 8
+}
+
+fn icmp_is_echo_reply(t: int) -> int {
+    if t == 0 { return 1 }
+    return 0
+}
+
+fn icmp_is_dest_unreach(t: int) -> int {
+    if t == 3 { return 1 }
+    return 0
+}
+
+fn icmp_is_redirect(t: int) -> int {
+    if t == 5 { return 1 }
+    return 0
+}
+
+fn icmp_is_echo_req(t: int) -> int {
+    if t == 8 { return 1 }
+    return 0
+}
+
+fn icmp_is_time_exceeded(t: int) -> int {
+    if t == 11 { return 1 }
+    return 0
+}
+
+fn icmp_is_error_type(t: int) -> int {
+    if t == 3 or t == 4 or t == 5 or t == 11 or t == 12 { return 1 }
+    return 0
+}
+
+fn icmp_is_info_type(t: int) -> int {
+    if t == 0 or t == 8 or t == 13 or t == 14 { return 1 }
+    return 0
+}

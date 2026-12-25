@@ -1,0 +1,50 @@
+// std_wasm.ti — Freestanding WebAssembly binary header, section, and valtype helpers (zero libc, IR-safe)
+
+fn wasm_header_size() -> int {
+    return 8
+}
+
+fn wasm_is_version1(v0: int, v1: int, v2: int, v3: int) -> int {
+    if v0 == 1 and v1 == 0 and v2 == 0 and v3 == 0 { return 1 }
+    return 0
+}
+
+fn wasm_is_valid_section(id: int) -> int {
+    if id >= 0 and id <= 12 { return 1 }
+    return 0
+}
+
+fn wasm_is_export_section(id: int) -> int {
+    if id == 7 { return 1 }
+    return 0
+}
+
+fn wasm_is_code_section(id: int) -> int {
+    if id == 10 { return 1 }
+    return 0
+}
+
+fn wasm_is_valtype_i32(vt: int) -> int {
+    if vt == 127 { return 1 }
+    return 0
+}
+
+fn wasm_is_valtype_i64(vt: int) -> int {
+    if vt == 126 { return 1 }
+    return 0
+}
+
+fn wasm_is_valtype_f32(vt: int) -> int {
+    if vt == 125 { return 1 }
+    return 0
+}
+
+fn wasm_is_valtype_f64(vt: int) -> int {
+    if vt == 124 { return 1 }
+    return 0
+}
+
+fn wasm_page_bytes(pages: int) -> int {
+    if pages <= 0 { return 0 }
+    return pages * 65536
+}
