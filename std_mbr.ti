@@ -1,0 +1,43 @@
+// std_mbr.ti — Freestanding MBR partition-table constants and type classifiers (zero libc, IR-safe)
+
+fn mbr_size() -> int {
+    return 512
+}
+
+fn mbr_part_table_offset() -> int {
+    return 446
+}
+
+fn mbr_part_entry_size() -> int {
+    return 16
+}
+
+fn mbr_is_sig(b510: int, b511: int) -> int {
+    if b510 == 85 and b511 == 170 { return 1 }
+    return 0
+}
+
+fn mbr_is_bootable(status: int) -> int {
+    if status == 128 { return 1 }
+    return 0
+}
+
+fn mbr_is_gpt_protective(ptype: int) -> int {
+    if ptype == 238 { return 1 }
+    return 0
+}
+
+fn mbr_is_efi_system(ptype: int) -> int {
+    if ptype == 239 { return 1 }
+    return 0
+}
+
+fn mbr_is_linux(ptype: int) -> int {
+    if ptype == 131 { return 1 }
+    return 0
+}
+
+fn mbr_is_extended(ptype: int) -> int {
+    if ptype == 5 or ptype == 15 { return 1 }
+    return 0
+}

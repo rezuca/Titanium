@@ -1,0 +1,44 @@
+// std_gpt.ti — Freestanding GPT header signature, entry sizing, and LBA helpers (zero libc, IR-safe)
+
+fn gpt_header_size() -> int {
+    return 92
+}
+
+fn gpt_entry_size() -> int {
+    return 128
+}
+
+fn gpt_is_efi_part_head(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 69 and b1 == 70 and b2 == 73 and b3 == 32 { return 1 }
+    return 0
+}
+
+fn gpt_is_efi_part_tail(b4: int, b5: int, b6: int, b7: int) -> int {
+    if b4 == 80 and b5 == 65 and b6 == 82 and b7 == 84 { return 1 }
+    return 0
+}
+
+fn gpt_is_valid_entry_size(sz: int) -> int {
+    if sz == 128 or sz == 256 or sz == 512 { return 1 }
+    return 0
+}
+
+fn gpt_table_bytes(num_entries: int, entry_size: int) -> int {
+    if num_entries <= 0 or entry_size <= 0 { return 0 }
+    return num_entries * entry_size
+}
+
+fn gpt_entries_sectors(num_entries: int, entry_size: int, sector_size: int) -> int {
+    if sector_size <= 0 { return 0 }
+    let total = gpt_table_bytes(num_entries, entry_size)
+    return (total + sector_size - 1) / sector_size
+}
+
+fn gpt_is_protective_type(mbr_type: int) -> int {
+    if mbr_type == 238 { return 1 }
+    return 0
+}
+
+fn gpt_min_usable_lba(num_entries: int, entry_size: int, sector_size: int) -> int {
+    return 2 + gpt_entries_sectors(num_entries, entry_size, sector_size)
+}

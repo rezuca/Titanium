@@ -1988,4 +1988,41 @@ if ! printf '%s\n' "$s33_flat" | grep -q -- "6 7 1 1 768 1 1 1 1 1 1 256 1 1 1 1
 fi
 echo "  PASS (std_gif, std_jpeg, std_pci)"
 
+# Smoke test for std_fat.ti, std_mbr.ti, std_gpt.ti
+cat std_fat.ti std_mbr.ti std_gpt.ti > "$T/ti_step34_suite.ti"
+cat >> "$T/ti_step34_suite.ti" << 'TISRC'
+print(fat_sector_size())
+print(fat_is_boot_sig(85, 170))
+print(fat_cluster_bytes(512, 8))
+print(fat_is_fat32(100000))
+print(fat_is_eoc32(268435455))
+print(mbr_size())
+print(mbr_part_table_offset())
+print(mbr_is_bootable(128))
+print(mbr_is_gpt_protective(238))
+print(mbr_is_linux(131))
+print(gpt_header_size())
+print(gpt_entry_size())
+print(gpt_is_efi_part_head(69, 70, 73, 32))
+print(gpt_is_efi_part_tail(80, 65, 82, 84))
+print(gpt_table_bytes(128, 128))
+print(gpt_entries_sectors(128, 128, 512))
+print(gpt_min_usable_lba(128, 128, 512))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step34_suite.ti" -o "$T/ti_step34_suite_elf"
+set +e
+s34_out="$("$T/ti_step34_suite_elf")"
+s34_rc=$?
+set -e
+if [ "$s34_rc" -ne 0 ]; then
+    echo "FAIL: ti_step34_suite_elf exited $s34_rc (stdout: '$s34_out')"
+    exit 1
+fi
+s34_flat="$(printf '%s\n' "$s34_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s34_flat" | grep -q -- "512 1 4096 1 1 512 446 1 1 1 92 128 1 1 16384 32 34"; then
+    echo "FAIL: ti_step34_suite_elf mismatch (expected '512 1 4096 1 1 512 446 1 1 1 92 128 1 1 16384 32 34', got '$s34_flat')"
+    exit 1
+fi
+echo "  PASS (std_fat, std_mbr, std_gpt)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

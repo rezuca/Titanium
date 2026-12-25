@@ -173,3 +173,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_gif.ti`: GIF87a/GIF89a header checks, global color table flag/size decoding, extension/image separator, and trailer marker predicates.
 - `std_jpeg.ti`: JPEG segment marker classifiers (`SOI`, `EOI`, `APP0`, `APP1`, `DQT`, `SOF0`, `SOF2`, `DHT`, `SOS`).
 - `std_pci.ti`: PCI configuration-space constants, invalid vendor check, storage/network/display/bridge class predicates, multifunction/BAR flags, and BDF packing.
+- `std_fat.ti`: FAT12/FAT16/FAT32 BPB sector/boot-signature checks, sectors-per-cluster validation, cluster sizing, and EOC/free-cluster predicates.
+- `std_mbr.ti`: MBR size/offset constants, boot signature check, bootable flag, and GPT-protective/EFI-system/Linux/extended partition-type classifiers.
+- `std_gpt.ti`: GPT header/entry constants, `EFI PART` signature checks, partition-table byte/sector sizing, and minimum usable LBA calculation.

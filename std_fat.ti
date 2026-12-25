@@ -1,0 +1,46 @@
+// std_fat.ti — Freestanding FAT12/FAT16/FAT32 BPB constants and cluster predicates (zero libc, IR-safe)
+
+fn fat_sector_size() -> int {
+    return 512
+}
+
+fn fat_is_boot_sig(b510: int, b511: int) -> int {
+    if b510 == 85 and b511 == 170 { return 1 }
+    return 0
+}
+
+fn fat_is_valid_spc(spc: int) -> int {
+    if spc == 1 or spc == 2 or spc == 4 or spc == 8 { return 1 }
+    if spc == 16 or spc == 32 or spc == 64 or spc == 128 { return 1 }
+    return 0
+}
+
+fn fat_cluster_bytes(bytes_per_sector: int, spc: int) -> int {
+    if bytes_per_sector <= 0 or spc <= 0 { return 0 }
+    return bytes_per_sector * spc
+}
+
+fn fat_is_fat12(cluster_count: int) -> int {
+    if cluster_count >= 0 and cluster_count < 4085 { return 1 }
+    return 0
+}
+
+fn fat_is_fat16(cluster_count: int) -> int {
+    if cluster_count >= 4085 and cluster_count < 65525 { return 1 }
+    return 0
+}
+
+fn fat_is_fat32(cluster_count: int) -> int {
+    if cluster_count >= 65525 { return 1 }
+    return 0
+}
+
+fn fat_is_eoc32(entry: int) -> int {
+    if entry >= 268435448 { return 1 }
+    return 0
+}
+
+fn fat_is_free_cluster(entry: int) -> int {
+    if entry == 0 { return 1 }
+    return 0
+}
