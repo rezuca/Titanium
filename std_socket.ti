@@ -1,0 +1,37 @@
+// std_socket.ti — Freestanding Linux POSIX socket family, type, and shutdown constants (zero libc, IR-safe)
+
+fn sock_af_unix() -> int {
+    return 1
+}
+
+fn sock_af_inet() -> int {
+    return 2
+}
+
+fn sock_af_inet6() -> int {
+    return 10
+}
+
+fn sock_stream() -> int {
+    return 1
+}
+
+fn sock_dgram() -> int {
+    return 2
+}
+
+fn sock_raw() -> int {
+    return 3
+}
+
+fn sock_shut_rd() -> int {
+    return 0
+}
+
+fn sock_shut_wr() -> int {
+    return 1
+}
+
+fn sock_shut_rdwr() -> int {
+    return 2
+}

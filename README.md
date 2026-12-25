@@ -217,3 +217,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_seccomp.ti`: Linux seccomp-BPF action return codes, instruction size, x86-64/ARM64 audit-arch constants, and allow predicate.
 - `std_mount.ti`: Linux `mount(2)` `MS_*` flag constants (`RDONLY`, `NOSUID`, `NODEV`, `NOEXEC`, `REMOUNT`, `BIND`, `REC`, `PRIVATE`) and membership helper.
 - `std_oci.ti`: OCI schema/exit-code validation, OOM/SIGKILL/SIGTERM checks, container lifecycle state predicates, and layer MiB budget check.
+- `std_epoll.ti`: Linux `epoll` event flags (`IN`, `OUT`, `ERR`, `HUP`, `RDHUP`, `ONESHOT`, `ET`), membership helper, and `ctl` op validator.
+- `std_socket.ti`: POSIX/Linux socket address families (`AF_UNIX`, `AF_INET`, `AF_INET6`), types (`STREAM`, `DGRAM`, `RAW`), and shutdown constants.
+- `std_fd.ti`: POSIX standard file descriptors (`0`/`1`/`2`), `open(2)` flags (`RDONLY`, `WRONLY`, `RDWR`, `CREAT`, `TRUNC`), and stdio predicate.

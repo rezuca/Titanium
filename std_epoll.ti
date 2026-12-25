@@ -1,0 +1,39 @@
+// std_epoll.ti — Freestanding Linux epoll event flags and ctl-op validators (zero libc, IR-safe)
+
+fn ep_in() -> int {
+    return 1
+}
+
+fn ep_out() -> int {
+    return 4
+}
+
+fn ep_err() -> int {
+    return 8
+}
+
+fn ep_hup() -> int {
+    return 16
+}
+
+fn ep_rdhup() -> int {
+    return 8192
+}
+
+fn ep_oneshot() -> int {
+    return 1073741824
+}
+
+fn ep_et() -> int {
+    return 2147483648
+}
+
+fn ep_has_flag(mask: int, flag: int) -> int {
+    if mask < 0 or flag <= 0 { return 0 }
+    return (mask / flag) % 2
+}
+
+fn ep_ctl_op_valid(op: int) -> int {
+    if op == 1 or op == 2 or op == 3 { return 1 }
+    return 0
+}

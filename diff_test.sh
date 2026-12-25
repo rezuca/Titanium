@@ -2176,4 +2176,43 @@ if ! printf '%s\n' "$s38_flat" | grep -q -- "8 1 3221225534 3221225655 1 2 4 8 4
 fi
 echo "  PASS (std_seccomp, std_mount, std_oci)"
 
+# Smoke test for std_epoll.ti, std_socket.ti, std_fd.ti
+cat std_epoll.ti std_socket.ti std_fd.ti > "$T/ti_step39_suite.ti"
+cat >> "$T/ti_step39_suite.ti" << 'TISRC'
+print(ep_in())
+print(ep_out())
+print(ep_err())
+print(ep_hup())
+print(ep_rdhup())
+print(ep_has_flag(ep_in() + ep_out() + ep_hup(), ep_out()))
+print(ep_ctl_op_valid(1))
+print(sock_af_unix())
+print(sock_af_inet())
+print(sock_af_inet6())
+print(sock_stream())
+print(sock_dgram())
+print(sock_shut_rdwr())
+print(fd_stdin())
+print(fd_stdout())
+print(fd_stderr())
+print(fd_o_creat())
+print(fd_o_trunc())
+print(fd_is_std(2))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step39_suite.ti" -o "$T/ti_step39_suite_elf"
+set +e
+s39_out="$("$T/ti_step39_suite_elf")"
+s39_rc=$?
+set -e
+if [ "$s39_rc" -ne 0 ]; then
+    echo "FAIL: ti_step39_suite_elf exited $s39_rc (stdout: '$s39_out')"
+    exit 1
+fi
+s39_flat="$(printf '%s\n' "$s39_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s39_flat" | grep -q -- "1 4 8 16 8192 1 1 1 2 10 1 2 2 0 1 2 64 512 1"; then
+    echo "FAIL: ti_step39_suite_elf mismatch (expected '1 4 8 16 8192 1 1 1 2 10 1 2 2 0 1 2 64 512 1', got '$s39_flat')"
+    exit 1
+fi
+echo "  PASS (std_epoll, std_socket, std_fd)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
