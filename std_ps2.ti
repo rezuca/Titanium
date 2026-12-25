@@ -1,0 +1,44 @@
+// std_ps2.ti — Freestanding PS/2 controller ports, status flags, and Set-1 scancode helpers (zero libc, IR-safe)
+
+fn ps2_data_port() -> int {
+    return 96
+}
+
+fn ps2_status_port() -> int {
+    return 100
+}
+
+fn ps2_is_output_full(status: int) -> int {
+    if status < 0 { return 0 }
+    return status % 2
+}
+
+fn ps2_is_input_full(status: int) -> int {
+    if status < 0 { return 0 }
+    return (status / 2) % 2
+}
+
+fn ps2_is_break_code(sc: int) -> int {
+    if sc >= 128 and sc <= 255 { return 1 }
+    return 0
+}
+
+fn ps2_make_code(sc: int) -> int {
+    if sc < 0 { return 0 }
+    return sc % 128
+}
+
+fn ps2_is_esc_make(sc: int) -> int {
+    if sc == 1 { return 1 }
+    return 0
+}
+
+fn ps2_is_backspace_make(sc: int) -> int {
+    if sc == 14 { return 1 }
+    return 0
+}
+
+fn ps2_is_enter_make(sc: int) -> int {
+    if sc == 28 { return 1 }
+    return 0
+}

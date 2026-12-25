@@ -1,0 +1,44 @@
+// std_paging.ti — Freestanding x86-64 4-level paging index extraction and alignment helpers (zero libc, IR-safe)
+
+fn pg_size_4k() -> int {
+    return 4096
+}
+
+fn pg_size_2m() -> int {
+    return 2097152
+}
+
+fn pg_align_down_4k(addr: int) -> int {
+    if addr < 0 { return 0 }
+    return (addr / 4096) * 4096
+}
+
+fn pg_align_up_4k(addr: int) -> int {
+    if addr < 0 { return 0 }
+    return ((addr + 4095) / 4096) * 4096
+}
+
+fn pg_pt_idx(vaddr: int) -> int {
+    if vaddr < 0 { return 0 }
+    return (vaddr / 4096) % 512
+}
+
+fn pg_pd_idx(vaddr: int) -> int {
+    if vaddr < 0 { return 0 }
+    return (vaddr / 2097152) % 512
+}
+
+fn pg_pdpt_idx(vaddr: int) -> int {
+    if vaddr < 0 { return 0 }
+    return (vaddr / 1073741824) % 512
+}
+
+fn pg_pml4_idx(vaddr: int) -> int {
+    if vaddr < 0 { return 0 }
+    return (vaddr / 549755813888) % 512
+}
+
+fn pg_is_present(pte: int) -> int {
+    if pte < 0 { return 0 }
+    return pte % 2
+}

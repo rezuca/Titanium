@@ -179,3 +179,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_acpi.ti`: ACPI RSDP/SDT header sizes, `RSD PTR`/`APIC`/`FACP`/`MCFG`/`HPET` signature checks, and mod-256 checksum verification.
 - `std_uart.ti`: 16550 UART COM1/COM2 ports, baud-rate divisor math, standard baud validation, and LSR status/error predicates.
 - `std_vga.ti`: VGA 80×25 text-mode buffer dimensions, cell/byte offset calculation, attribute packing/unpacking, and blink bit check.
+- `std_idt.ti`: x86-64 IDT entry/table sizing, CPU exception/IRQ vector classification, error-code check, double-fault/GPF/page-fault predicates.
+- `std_paging.ti`: x86-64 4-level paging (`PML4`/`PDPT`/`PD`/`PT`) index extraction, 4K page alignment helpers, and PTE present flag check.
+- `std_ps2.ti`: PS/2 controller ports (`0x60`/`0x64`), output/input buffer status flags, and Set-1 make/break scancode helpers.

@@ -2063,4 +2063,42 @@ if ! printf '%s\n' "$s35_flat" | grep -q -- "20 36 1 1 1 1 1016 12 1 1 1 80 25 4
 fi
 echo "  PASS (std_acpi, std_uart, std_vga)"
 
+# Smoke test for std_idt.ti, std_paging.ti, std_ps2.ti
+cat std_idt.ti std_paging.ti std_ps2.ti > "$T/ti_step36_suite.ti"
+cat >> "$T/ti_step36_suite.ti" << 'TISRC'
+print(idt_entry_size())
+print(idt_table_bytes())
+print(idt_is_exception(14))
+print(idt_has_error_code(13))
+print(idt_is_page_fault(14))
+print(idt_is_irq(33))
+print(pg_align_down_4k(5000))
+print(pg_align_up_4k(5000))
+print(pg_pt_idx(12288))
+print(pg_pd_idx(4194304))
+print(pg_pdpt_idx(1073741824))
+print(pg_is_present(3))
+print(ps2_data_port())
+print(ps2_status_port())
+print(ps2_is_output_full(1))
+print(ps2_is_break_code(156))
+print(ps2_make_code(156))
+print(ps2_is_enter_make(28))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step36_suite.ti" -o "$T/ti_step36_suite_elf"
+set +e
+s36_out="$("$T/ti_step36_suite_elf")"
+s36_rc=$?
+set -e
+if [ "$s36_rc" -ne 0 ]; then
+    echo "FAIL: ti_step36_suite_elf exited $s36_rc (stdout: '$s36_out')"
+    exit 1
+fi
+s36_flat="$(printf '%s\n' "$s36_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s36_flat" | grep -q -- "16 4096 1 1 1 1 4096 8192 3 2 1 1 96 100 1 1 28 1"; then
+    echo "FAIL: ti_step36_suite_elf mismatch (expected '16 4096 1 1 1 1 4096 8192 3 2 1 1 96 100 1 1 28 1', got '$s36_flat')"
+    exit 1
+fi
+echo "  PASS (std_idt, std_paging, std_ps2)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

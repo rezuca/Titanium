@@ -1,0 +1,44 @@
+// std_idt.ti — Freestanding x86-64 IDT sizing and exception-vector classifiers (zero libc, IR-safe)
+
+fn idt_entry_size() -> int {
+    return 16
+}
+
+fn idt_vector_count() -> int {
+    return 256
+}
+
+fn idt_table_bytes() -> int {
+    return 4096
+}
+
+fn idt_is_exception(vec: int) -> int {
+    if vec >= 0 and vec <= 31 { return 1 }
+    return 0
+}
+
+fn idt_has_error_code(vec: int) -> int {
+    if vec == 8 or vec == 10 or vec == 11 or vec == 12 { return 1 }
+    if vec == 13 or vec == 14 or vec == 17 or vec == 21 { return 1 }
+    return 0
+}
+
+fn idt_is_double_fault(vec: int) -> int {
+    if vec == 8 { return 1 }
+    return 0
+}
+
+fn idt_is_gpf(vec: int) -> int {
+    if vec == 13 { return 1 }
+    return 0
+}
+
+fn idt_is_page_fault(vec: int) -> int {
+    if vec == 14 { return 1 }
+    return 0
+}
+
+fn idt_is_irq(vec: int) -> int {
+    if vec >= 32 and vec <= 47 { return 1 }
+    return 0
+}
