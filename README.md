@@ -187,3 +187,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_icmp.ti`: ICMP message type classification (echo request/reply, dest unreachable, redirect, time exceeded, error/info) and header/payload length helpers.
 - `std_elf.ti`: ELF64 header/program-header size constants, class/endianness/type predicates, and architecture ID checks (x86-64, ARM64, RISC-V 64).
 - `std_wasm.ti`: WebAssembly binary header/version checks, section ID classifiers (export, code, valid range), valtype predicates (`i32`/`i64`/`f32`/`f64`), and linear memory page sizing.
+- `std_pe.ti`: PE32+ (Windows x86-64/ARM64) header magic/signature checks, machine predicates, PE32+ optional header, DLL flag, and GUI/console subsystem helpers.
+- `std_macho.ti`: Mach-O 64 header size, magic/cigam checks, x86-64/ARM64 CPU type predicates, execute/dylib file types, and segment/symtab load-command IDs.
+- `std_gzip.ti`: gzip header/trailer sizes, magic/DEFLATE checks, and arithmetic flag predicates (`FTEXT`, `FHCRC`, `FEXTRA`, `FNAME`, `FCOMMENT`).

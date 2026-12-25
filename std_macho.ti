@@ -1,0 +1,45 @@
+// std_macho.ti — Freestanding Mach-O 64 header constants and load-command predicates (zero libc, IR-safe)
+
+fn macho_header_size() -> int {
+    return 32
+}
+
+fn macho_is_magic64(magic: int) -> int {
+    if magic == 4277009103 { return 1 }
+    return 0
+}
+
+fn macho_is_cigam64(magic: int) -> int {
+    if magic == 3489328638 { return 1 }
+    return 0
+}
+
+fn macho_is_x86_64(cputype: int) -> int {
+    if cputype == 16777223 { return 1 }
+    return 0
+}
+
+fn macho_is_arm64(cputype: int) -> int {
+    if cputype == 16777228 { return 1 }
+    return 0
+}
+
+fn macho_is_exec(filetype: int) -> int {
+    if filetype == 2 { return 1 }
+    return 0
+}
+
+fn macho_is_dylib(filetype: int) -> int {
+    if filetype == 6 { return 1 }
+    return 0
+}
+
+fn macho_is_seg64_cmd(cmd: int) -> int {
+    if cmd == 25 { return 1 }
+    return 0
+}
+
+fn macho_is_symtab_cmd(cmd: int) -> int {
+    if cmd == 2 { return 1 }
+    return 0
+}

@@ -1,0 +1,44 @@
+// std_gzip.ti — Freestanding gzip header/trailer constants and flag predicates (zero libc, IR-safe)
+
+fn gz_header_min_len() -> int {
+    return 10
+}
+
+fn gz_trailer_len() -> int {
+    return 8
+}
+
+fn gz_is_magic(b0: int, b1: int) -> int {
+    if b0 == 31 and b1 == 139 { return 1 }
+    return 0
+}
+
+fn gz_is_deflate(method: int) -> int {
+    if method == 8 { return 1 }
+    return 0
+}
+
+fn gz_has_ftext(flg: int) -> int {
+    if flg < 0 { return 0 }
+    return flg % 2
+}
+
+fn gz_has_fhcrc(flg: int) -> int {
+    if flg < 0 { return 0 }
+    return (flg / 2) % 2
+}
+
+fn gz_has_fextra(flg: int) -> int {
+    if flg < 0 { return 0 }
+    return (flg / 4) % 2
+}
+
+fn gz_has_fname(flg: int) -> int {
+    if flg < 0 { return 0 }
+    return (flg / 8) % 2
+}
+
+fn gz_has_fcomment(flg: int) -> int {
+    if flg < 0 { return 0 }
+    return (flg / 16) % 2
+}

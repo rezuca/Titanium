@@ -1,0 +1,46 @@
+// std_pe.ti — Freestanding PE32+ (Windows x86-64/ARM64) header constants and predicates (zero libc, IR-safe)
+
+fn pe_dos_magic() -> int {
+    return 23117
+}
+
+fn pe_is_mz(b0: int, b1: int) -> int {
+    if b0 == 77 and b1 == 90 { return 1 }
+    return 0
+}
+
+fn pe_is_pe_sig(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 80 and b1 == 69 and b2 == 0 and b3 == 0 { return 1 }
+    return 0
+}
+
+fn pe_is_amd64(machine: int) -> int {
+    if machine == 34404 { return 1 }
+    return 0
+}
+
+fn pe_is_arm64(machine: int) -> int {
+    if machine == 43620 { return 1 }
+    return 0
+}
+
+fn pe_is_pe32_plus(opt_magic: int) -> int {
+    if opt_magic == 523 { return 1 }
+    return 0
+}
+
+fn pe_is_dll(chars: int) -> int {
+    if chars < 0 { return 0 }
+    if (chars / 8192) % 2 == 1 { return 1 }
+    return 0
+}
+
+fn pe_is_gui_subsys(subsys: int) -> int {
+    if subsys == 2 { return 1 }
+    return 0
+}
+
+fn pe_is_console_subsys(subsys: int) -> int {
+    if subsys == 3 { return 1 }
+    return 0
+}

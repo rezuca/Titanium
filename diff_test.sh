@@ -1801,4 +1801,41 @@ if ! printf '%s\n' "$s28_flat" | grep -q -- "8 20 1 1 1 64 56 1 1 1 1 8 1 1 1 13
 fi
 echo "  PASS (std_icmp, std_elf, std_wasm)"
 
+# Smoke test for std_pe.ti, std_macho.ti, std_gzip.ti
+cat std_pe.ti std_macho.ti std_gzip.ti > "$T/ti_step29_suite.ti"
+cat >> "$T/ti_step29_suite.ti" << 'TISRC'
+print(pe_dos_magic())
+print(pe_is_mz(77, 90))
+print(pe_is_pe_sig(80, 69, 0, 0))
+print(pe_is_amd64(34404))
+print(pe_is_pe32_plus(523))
+print(pe_is_dll(8192))
+print(pe_is_console_subsys(3))
+print(macho_header_size())
+print(macho_is_magic64(4277009103))
+print(macho_is_arm64(16777228))
+print(macho_is_seg64_cmd(25))
+print(gz_header_min_len())
+print(gz_trailer_len())
+print(gz_is_magic(31, 139))
+print(gz_is_deflate(8))
+print(gz_has_fname(24))
+print(gz_has_fcomment(24))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step29_suite.ti" -o "$T/ti_step29_suite_elf"
+set +e
+s29_out="$("$T/ti_step29_suite_elf")"
+s29_rc=$?
+set -e
+if [ "$s29_rc" -ne 0 ]; then
+    echo "FAIL: ti_step29_suite_elf exited $s29_rc (stdout: '$s29_out')"
+    exit 1
+fi
+s29_flat="$(printf '%s\n' "$s29_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s29_flat" | grep -q -- "23117 1 1 1 1 1 1 32 1 1 1 10 8 1 1 1 1"; then
+    echo "FAIL: ti_step29_suite_elf mismatch (expected '23117 1 1 1 1 1 1 32 1 1 1 10 8 1 1 1 1', got '$s29_flat')"
+    exit 1
+fi
+echo "  PASS (std_pe, std_macho, std_gzip)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
