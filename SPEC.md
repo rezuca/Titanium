@@ -176,3 +176,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_fat.ti`: FAT12/FAT16/FAT32 BPB sector/boot-signature checks, sectors-per-cluster validation, cluster sizing, and EOC/free-cluster predicates.
 - `std_mbr.ti`: MBR size/offset constants, boot signature check, bootable flag, and GPT-protective/EFI-system/Linux/extended partition-type classifiers.
 - `std_gpt.ti`: GPT header/entry constants, `EFI PART` signature checks, partition-table byte/sector sizing, and minimum usable LBA calculation.
+- `std_acpi.ti`: ACPI RSDP/SDT header sizes, `RSD PTR`/`APIC`/`FACP`/`MCFG`/`HPET` signature checks, and mod-256 checksum verification.
+- `std_uart.ti`: 16550 UART COM1/COM2 ports, baud-rate divisor math, standard baud validation, and LSR status/error predicates.
+- `std_vga.ti`: VGA 80×25 text-mode buffer dimensions, cell/byte offset calculation, attribute packing/unpacking, and blink bit check.

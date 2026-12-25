@@ -2025,4 +2025,42 @@ if ! printf '%s\n' "$s34_flat" | grep -q -- "512 1 4096 1 1 512 446 1 1 1 92 128
 fi
 echo "  PASS (std_fat, std_mbr, std_gpt)"
 
+# Smoke test for std_acpi.ti, std_uart.ti, std_vga.ti
+cat std_acpi.ti std_uart.ti std_vga.ti > "$T/ti_step35_suite.ti"
+cat >> "$T/ti_step35_suite.ti" << 'TISRC'
+print(acpi_rsdp_v1_size())
+print(acpi_sdt_header_size())
+print(acpi_is_rsdp_head(82, 83, 68, 32))
+print(acpi_is_rsdp_tail(80, 84, 82, 32))
+print(acpi_is_madt(65, 80, 73, 67))
+print(acpi_checksum_ok(512))
+print(uart_com1_port())
+print(uart_baud_divisor(9600))
+print(uart_is_thr_empty(32))
+print(uart_has_error(4))
+print(uart_is_std_baud(115200))
+print(vga_width())
+print(vga_height())
+print(vga_buffer_bytes())
+print(vga_byte_offset(2, 5))
+print(vga_make_attr(15, 1))
+print(vga_attr_fg(31))
+print(vga_attr_bg(31))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step35_suite.ti" -o "$T/ti_step35_suite_elf"
+set +e
+s35_out="$("$T/ti_step35_suite_elf")"
+s35_rc=$?
+set -e
+if [ "$s35_rc" -ne 0 ]; then
+    echo "FAIL: ti_step35_suite_elf exited $s35_rc (stdout: '$s35_out')"
+    exit 1
+fi
+s35_flat="$(printf '%s\n' "$s35_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s35_flat" | grep -q -- "20 36 1 1 1 1 1016 12 1 1 1 80 25 4000 330 31 15 1"; then
+    echo "FAIL: ti_step35_suite_elf mismatch (expected '20 36 1 1 1 1 1016 12 1 1 1 80 25 4000 330 31 15 1', got '$s35_flat')"
+    exit 1
+fi
+echo "  PASS (std_acpi, std_uart, std_vga)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

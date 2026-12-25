@@ -1,0 +1,46 @@
+// std_uart.ti — Freestanding 16550 UART serial port constants, baud divisor, and LSR flags (zero libc, IR-safe)
+
+fn uart_com1_port() -> int {
+    return 1016
+}
+
+fn uart_com2_port() -> int {
+    return 760
+}
+
+fn uart_base_clock() -> int {
+    return 115200
+}
+
+fn uart_baud_divisor(baud: int) -> int {
+    if baud <= 0 or baud > 115200 { return 0 }
+    return 115200 / baud
+}
+
+fn uart_is_data_ready(lsr: int) -> int {
+    if lsr < 0 { return 0 }
+    return lsr % 2
+}
+
+fn uart_is_thr_empty(lsr: int) -> int {
+    if lsr < 0 { return 0 }
+    return (lsr / 32) % 2
+}
+
+fn uart_is_tx_empty(lsr: int) -> int {
+    if lsr < 0 { return 0 }
+    return (lsr / 64) % 2
+}
+
+fn uart_has_error(lsr: int) -> int {
+    if lsr < 0 { return 0 }
+    if (lsr / 2) % 2 == 1 { return 1 }
+    if (lsr / 4) % 2 == 1 { return 1 }
+    if (lsr / 8) % 2 == 1 { return 1 }
+    return 0
+}
+
+fn uart_is_std_baud(baud: int) -> int {
+    if baud == 9600 or baud == 19200 or baud == 38400 or baud == 57600 or baud == 115200 { return 1 }
+    return 0
+}

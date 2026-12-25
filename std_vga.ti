@@ -1,0 +1,44 @@
+// std_vga.ti — Freestanding VGA 80x25 text-mode buffer constants and attribute packing (zero libc, IR-safe)
+
+fn vga_width() -> int {
+    return 80
+}
+
+fn vga_height() -> int {
+    return 25
+}
+
+fn vga_buffer_bytes() -> int {
+    return 4000
+}
+
+fn vga_cell_offset(row: int, col: int) -> int {
+    if row < 0 or row >= 25 or col < 0 or col >= 80 { return -1 }
+    return row * 80 + col
+}
+
+fn vga_byte_offset(row: int, col: int) -> int {
+    let cell = vga_cell_offset(row, col)
+    if cell < 0 { return -1 }
+    return cell * 2
+}
+
+fn vga_make_attr(fg: int, bg: int) -> int {
+    if fg < 0 or bg < 0 { return 0 }
+    return (bg % 16) * 16 + (fg % 16)
+}
+
+fn vga_attr_fg(attr: int) -> int {
+    if attr < 0 { return 0 }
+    return attr % 16
+}
+
+fn vga_attr_bg(attr: int) -> int {
+    if attr < 0 { return 0 }
+    return (attr / 16) % 16
+}
+
+fn vga_is_blink(attr: int) -> int {
+    if attr < 0 { return 0 }
+    return (attr / 128) % 2
+}

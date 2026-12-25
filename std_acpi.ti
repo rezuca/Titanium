@@ -1,0 +1,45 @@
+// std_acpi.ti — Freestanding ACPI RSDP/SDT signature constants and checksum helpers (zero libc, IR-safe)
+
+fn acpi_rsdp_v1_size() -> int {
+    return 20
+}
+
+fn acpi_sdt_header_size() -> int {
+    return 36
+}
+
+fn acpi_is_rsdp_head(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 82 and b1 == 83 and b2 == 68 and b3 == 32 { return 1 }
+    return 0
+}
+
+fn acpi_is_rsdp_tail(b4: int, b5: int, b6: int, b7: int) -> int {
+    if b4 == 80 and b5 == 84 and b6 == 82 and b7 == 32 { return 1 }
+    return 0
+}
+
+fn acpi_is_madt(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 65 and b1 == 80 and b2 == 73 and b3 == 67 { return 1 }
+    return 0
+}
+
+fn acpi_is_fadt(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 70 and b1 == 65 and b2 == 67 and b3 == 80 { return 1 }
+    return 0
+}
+
+fn acpi_is_mcfg(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 77 and b1 == 67 and b2 == 70 and b3 == 71 { return 1 }
+    return 0
+}
+
+fn acpi_is_hpet(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 72 and b1 == 80 and b2 == 69 and b3 == 84 { return 1 }
+    return 0
+}
+
+fn acpi_checksum_ok(byte_sum: int) -> int {
+    if byte_sum < 0 { return 0 }
+    if byte_sum % 256 == 0 { return 1 }
+    return 0
+}
