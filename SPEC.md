@@ -161,3 +161,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_pe.ti`: PE32+ (Windows x86-64/ARM64) header magic/signature checks, machine predicates, PE32+ optional header, DLL flag, and GUI/console subsystem helpers.
 - `std_macho.ti`: Mach-O 64 header size, magic/cigam checks, x86-64/ARM64 CPU type predicates, execute/dylib file types, and segment/symtab load-command IDs.
 - `std_gzip.ti`: gzip header/trailer sizes, magic/DEFLATE checks, and arithmetic flag predicates (`FTEXT`, `FHCRC`, `FEXTRA`, `FNAME`, `FCOMMENT`).
+- `std_wav.ti`: RIFF/WAV header constants, `RIFF`/`WAVE`/`fmt `/`data` chunk checks, PCM flag, block align, byte rate, and duration helpers.
+- `std_png.ti`: PNG 8-byte signature checks, `IHDR`/`IDAT`/`IEND` chunk classifiers, valid bit-depth/color-type channel mapping, and scanline sizing.
+- `std_ipv4.ti`: IPv4 header size, version/loopback/RFC1918 private/link-local/multicast classifiers, CIDR prefix validation, host count, and octet packing.

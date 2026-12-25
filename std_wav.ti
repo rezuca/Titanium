@@ -1,0 +1,46 @@
+// std_wav.ti — Freestanding RIFF/WAV header constants and audio sizing helpers (zero libc, IR-safe)
+
+fn wav_header_size() -> int {
+    return 44
+}
+
+fn wav_is_riff(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 82 and b1 == 73 and b2 == 70 and b3 == 70 { return 1 }
+    return 0
+}
+
+fn wav_is_wave(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 87 and b1 == 65 and b2 == 86 and b3 == 69 { return 1 }
+    return 0
+}
+
+fn wav_is_fmt_chunk(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 102 and b1 == 109 and b2 == 116 and b3 == 32 { return 1 }
+    return 0
+}
+
+fn wav_is_data_chunk(b0: int, b1: int, b2: int, b3: int) -> int {
+    if b0 == 100 and b1 == 97 and b2 == 116 and b3 == 97 { return 1 }
+    return 0
+}
+
+fn wav_is_pcm(audio_fmt: int) -> int {
+    if audio_fmt == 1 { return 1 }
+    return 0
+}
+
+fn wav_block_align(channels: int, bits_per_sample: int) -> int {
+    if channels <= 0 or bits_per_sample <= 0 { return 0 }
+    return channels * (bits_per_sample / 8)
+}
+
+fn wav_byte_rate(sample_rate: int, channels: int, bits_per_sample: int) -> int {
+    if sample_rate <= 0 { return 0 }
+    let ba = wav_block_align(channels, bits_per_sample)
+    return sample_rate * ba
+}
+
+fn wav_duration_ms(data_bytes: int, byte_rate: int) -> int {
+    if data_bytes <= 0 or byte_rate <= 0 { return 0 }
+    return (data_bytes * 1000) / byte_rate
+}

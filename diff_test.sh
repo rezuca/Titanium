@@ -1838,4 +1838,42 @@ if ! printf '%s\n' "$s29_flat" | grep -q -- "23117 1 1 1 1 1 1 32 1 1 1 10 8 1 1
 fi
 echo "  PASS (std_pe, std_macho, std_gzip)"
 
+# Smoke test for std_wav.ti, std_png.ti, std_ipv4.ti
+cat std_wav.ti std_png.ti std_ipv4.ti > "$T/ti_step30_suite.ti"
+cat >> "$T/ti_step30_suite.ti" << 'TISRC'
+print(wav_header_size())
+print(wav_is_riff(82, 73, 70, 70))
+print(wav_is_wave(87, 65, 86, 69))
+print(wav_is_pcm(1))
+print(wav_block_align(2, 16))
+print(wav_byte_rate(48000, 2, 16))
+print(wav_duration_ms(192000, 192000))
+print(png_sig_len())
+print(png_is_sig_head(137, 80, 78, 71))
+print(png_is_sig_tail(13, 10, 26, 10))
+print(png_is_ihdr(73, 72, 68, 82))
+print(png_channels_for_color(6))
+print(png_row_bytes(100, 4, 8))
+print(ip4_header_min_len())
+print(ip4_is_private(192, 168))
+print(ip4_is_loopback(127))
+print(ip4_host_count(24))
+print(ip4_pack(127, 0, 0, 1))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step30_suite.ti" -o "$T/ti_step30_suite_elf"
+set +e
+s30_out="$("$T/ti_step30_suite_elf")"
+s30_rc=$?
+set -e
+if [ "$s30_rc" -ne 0 ]; then
+    echo "FAIL: ti_step30_suite_elf exited $s30_rc (stdout: '$s30_out')"
+    exit 1
+fi
+s30_flat="$(printf '%s\n' "$s30_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s30_flat" | grep -q -- "44 1 1 1 4 192000 1000 8 1 1 1 4 400 20 1 1 256 2130706433"; then
+    echo "FAIL: ti_step30_suite_elf mismatch (expected '44 1 1 1 4 192000 1000 8 1 1 1 4 400 20 1 1 256 2130706433', got '$s30_flat')"
+    exit 1
+fi
+echo "  PASS (std_wav, std_png, std_ipv4)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

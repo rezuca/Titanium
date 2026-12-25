@@ -1,0 +1,52 @@
+// std_ipv4.ti — Freestanding IPv4 header, address classification, and CIDR helpers (zero libc, IR-safe)
+
+fn ip4_header_min_len() -> int {
+    return 20
+}
+
+fn ip4_is_version4(ver: int) -> int {
+    if ver == 4 { return 1 }
+    return 0
+}
+
+fn ip4_is_loopback(a: int) -> int {
+    if a == 127 { return 1 }
+    return 0
+}
+
+fn ip4_is_private(a: int, b: int) -> int {
+    if a == 10 { return 1 }
+    if a == 172 and b >= 16 and b <= 31 { return 1 }
+    if a == 192 and b == 168 { return 1 }
+    return 0
+}
+
+fn ip4_is_link_local(a: int, b: int) -> int {
+    if a == 169 and b == 254 { return 1 }
+    return 0
+}
+
+fn ip4_is_multicast(a: int) -> int {
+    if a >= 224 and a <= 239 { return 1 }
+    return 0
+}
+
+fn ip4_is_valid_prefix(prefix: int) -> int {
+    if prefix >= 0 and prefix <= 32 { return 1 }
+    return 0
+}
+
+fn ip4_host_count(prefix: int) -> int {
+    if prefix < 0 or prefix > 32 { return 0 }
+    let mut n = 1
+    let mut i = prefix
+    while i < 32 {
+        n = n * 2
+        i = i + 1
+    }
+    return n
+}
+
+fn ip4_pack(a: int, b: int, c: int, d: int) -> int {
+    return a * 16777216 + b * 65536 + c * 256 + d
+}
