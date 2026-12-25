@@ -1,0 +1,45 @@
+// std_pci.ti — Freestanding PCI configuration-space constants, class predicates, and BDF packing (zero libc, IR-safe)
+
+fn pci_cfg_space_len() -> int {
+    return 256
+}
+
+fn pci_is_invalid_vendor(vendor_id: int) -> int {
+    if vendor_id == 65535 { return 1 }
+    return 0
+}
+
+fn pci_is_storage_class(base_class: int) -> int {
+    if base_class == 1 { return 1 }
+    return 0
+}
+
+fn pci_is_network_class(base_class: int) -> int {
+    if base_class == 2 { return 1 }
+    return 0
+}
+
+fn pci_is_display_class(base_class: int) -> int {
+    if base_class == 3 { return 1 }
+    return 0
+}
+
+fn pci_is_bridge_class(base_class: int) -> int {
+    if base_class == 6 { return 1 }
+    return 0
+}
+
+fn pci_is_multifunc(header_type: int) -> int {
+    if header_type < 0 { return 0 }
+    return (header_type / 128) % 2
+}
+
+fn pci_is_mem_bar(bar0: int) -> int {
+    if bar0 < 0 { return 0 }
+    if bar0 % 2 == 0 { return 1 }
+    return 0
+}
+
+fn pci_bdf_pack(bus: int, dev: int, func: int) -> int {
+    return bus * 256 + dev * 8 + func
+}

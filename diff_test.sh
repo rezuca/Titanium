@@ -1951,4 +1951,41 @@ if ! printf '%s\n' "$s32_flat" | grep -q -- "30 46 22 1 1 1 46 14 1 1 1 1 100 1 
 fi
 echo "  PASS (std_zip, std_eth, std_sqlite)"
 
+# Smoke test for std_gif.ti, std_jpeg.ti, std_pci.ti
+cat std_gif.ti std_jpeg.ti std_pci.ti > "$T/ti_step33_suite.ti"
+cat >> "$T/ti_step33_suite.ti" << 'TISRC'
+print(gif_header_size())
+print(gif_lsd_size())
+print(gif_is_gif89a(71, 73, 70, 56, 57, 97))
+print(gif_has_gct(247))
+print(gif_gct_size(247))
+print(gif_is_trailer(59))
+print(jpg_is_soi(255, 216))
+print(jpg_is_eoi(255, 217))
+print(jpg_is_app0(255, 224))
+print(jpg_is_sof0(255, 192))
+print(jpg_is_sos(255, 218))
+print(pci_cfg_space_len())
+print(pci_is_invalid_vendor(65535))
+print(pci_is_network_class(2))
+print(pci_is_multifunc(128))
+print(pci_is_mem_bar(4096))
+print(pci_bdf_pack(1, 2, 3))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step33_suite.ti" -o "$T/ti_step33_suite_elf"
+set +e
+s33_out="$("$T/ti_step33_suite_elf")"
+s33_rc=$?
+set -e
+if [ "$s33_rc" -ne 0 ]; then
+    echo "FAIL: ti_step33_suite_elf exited $s33_rc (stdout: '$s33_out')"
+    exit 1
+fi
+s33_flat="$(printf '%s\n' "$s33_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s33_flat" | grep -q -- "6 7 1 1 768 1 1 1 1 1 1 256 1 1 1 1 275"; then
+    echo "FAIL: ti_step33_suite_elf mismatch (expected '6 7 1 1 768 1 1 1 1 1 1 256 1 1 1 1 275', got '$s33_flat')"
+    exit 1
+fi
+echo "  PASS (std_gif, std_jpeg, std_pci)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

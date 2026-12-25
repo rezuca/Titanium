@@ -1,0 +1,46 @@
+// std_jpeg.ti — Freestanding JPEG segment marker classifiers (zero libc, IR-safe)
+
+fn jpg_is_soi(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 216 { return 1 }
+    return 0
+}
+
+fn jpg_is_eoi(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 217 { return 1 }
+    return 0
+}
+
+fn jpg_is_app0(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 224 { return 1 }
+    return 0
+}
+
+fn jpg_is_app1(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 225 { return 1 }
+    return 0
+}
+
+fn jpg_is_dqt(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 219 { return 1 }
+    return 0
+}
+
+fn jpg_is_sof0(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 192 { return 1 }
+    return 0
+}
+
+fn jpg_is_sof2(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 194 { return 1 }
+    return 0
+}
+
+fn jpg_is_dht(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 196 { return 1 }
+    return 0
+}
+
+fn jpg_is_sos(b0: int, b1: int) -> int {
+    if b0 == 255 and b1 == 218 { return 1 }
+    return 0
+}

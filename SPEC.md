@@ -170,3 +170,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_zip.ti`: PKZIP local-file/central-directory/EOCD record sizes, signature predicates, stored/DEFLATE method checks, and header sizing.
 - `std_eth.ti`: Ethernet II header/minimum frame constants, EtherType predicates (IPv4, ARP, 802.1Q VLAN, IPv6), and multicast/broadcast MAC checks.
 - `std_sqlite.ti`: SQLite3 100-byte header magic check, valid page sizes, WAL/UTF-8 flags, and B-tree interior/leaf page-type classifiers.
+- `std_gif.ti`: GIF87a/GIF89a header checks, global color table flag/size decoding, extension/image separator, and trailer marker predicates.
+- `std_jpeg.ti`: JPEG segment marker classifiers (`SOI`, `EOI`, `APP0`, `APP1`, `DQT`, `SOF0`, `SOF2`, `DHT`, `SOS`).
+- `std_pci.ti`: PCI configuration-space constants, invalid vendor check, storage/network/display/bridge class predicates, multifunction/BAR flags, and BDF packing.

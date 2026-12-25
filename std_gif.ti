@@ -1,0 +1,51 @@
+// std_gif.ti — Freestanding GIF87a/GIF89a header constants, block markers, and GCT flag helpers (zero libc, IR-safe)
+
+fn gif_header_size() -> int {
+    return 6
+}
+
+fn gif_lsd_size() -> int {
+    return 7
+}
+
+fn gif_is_gif87a(b0: int, b1: int, b2: int, b3: int, b4: int, b5: int) -> int {
+    if b0 == 71 and b1 == 73 and b2 == 70 and b3 == 56 and b4 == 55 and b5 == 97 { return 1 }
+    return 0
+}
+
+fn gif_is_gif89a(b0: int, b1: int, b2: int, b3: int, b4: int, b5: int) -> int {
+    if b0 == 71 and b1 == 73 and b2 == 70 and b3 == 56 and b4 == 57 and b5 == 97 { return 1 }
+    return 0
+}
+
+fn gif_has_gct(packed: int) -> int {
+    if packed < 0 { return 0 }
+    return (packed / 128) % 2
+}
+
+fn gif_gct_size(packed: int) -> int {
+    if packed < 0 { return 0 }
+    let exp = (packed % 8) + 1
+    let mut entries = 1
+    let mut i = 0
+    while i < exp {
+        entries = entries * 2
+        i = i + 1
+    }
+    return entries * 3
+}
+
+fn gif_is_ext_introducer(b: int) -> int {
+    if b == 33 { return 1 }
+    return 0
+}
+
+fn gif_is_image_sep(b: int) -> int {
+    if b == 44 { return 1 }
+    return 0
+}
+
+fn gif_is_trailer(b: int) -> int {
+    if b == 59 { return 1 }
+    return 0
+}
