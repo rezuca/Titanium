@@ -1,0 +1,36 @@
+// std_xorshift.ti — Hardware-accelerated Xorshift32 PRNG helpers (uses IR opcodes 31..36, zero libc)
+
+fn xs32_seed(s: int) -> int {
+    let v = bit_and(s, 4294967295)
+    if v == 0 { return 2463534242 }
+    return v
+}
+
+fn xs32_next(state: int) -> int {
+    let mut x = xs32_seed(state)
+    x = bit_and(bit_xor(x, bit_and(bit_shl(x, 13), 4294967295)), 4294967295)
+    x = bit_xor(x, bit_shr(x, 17))
+    x = bit_and(bit_xor(x, bit_and(bit_shl(x, 5), 4294967295)), 4294967295)
+    return x
+}
+
+fn xs32_range(state: int, limit: int) -> int {
+    if limit <= 0 { return 0 }
+    return xs32_next(state) % limit
+}
+
+fn xs32_bool(state: int) -> int {
+    return bit_and(xs32_next(state), 1)
+}
+
+fn xs32_byte(state: int) -> int {
+    return bit_and(xs32_next(state), 255)
+}
+
+fn xs32_u16(state: int) -> int {
+    return bit_and(xs32_next(state), 65535)
+}
+
+fn xs32_mix2(a: int, b: int) -> int {
+    return xs32_next(bit_xor(xs32_seed(a), xs32_next(b)))
+}

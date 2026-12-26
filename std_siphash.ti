@@ -1,0 +1,34 @@
+// std_siphash.ti — Hardware-accelerated 32-bit keyed ARX SipHash-style mixing (uses IR opcodes 31..36, zero libc)
+
+fn sip_rotl32(x: int, r: int) -> int {
+    let v = bit_and(x, 4294967295)
+    let k = bit_and(r, 31)
+    if k == 0 { return v }
+    return bit_or(bit_and(bit_shl(v, k), 4294967295), bit_shr(v, 32 - k))
+}
+
+fn sip_init_state(key: int) -> int {
+    return bit_and(bit_xor(bit_and(key, 4294967295), 1936682341), 4294967295)
+}
+
+fn sip_round32(v0: int, v1: int) -> int {
+    let s = bit_and(v0 + v1, 4294967295)
+    return bit_xor(s, sip_rotl32(v1, 13))
+}
+
+fn sip_mix_word(state: int, word: int) -> int {
+    let a = bit_xor(bit_and(state, 4294967295), bit_and(word, 4294967295))
+    let b = sip_round32(a, sip_rotl32(a, 7))
+    return sip_round32(b, bit_and(word, 4294967295))
+}
+
+fn sip_finalize32(state: int) -> int {
+    let mut v = bit_and(state, 4294967295)
+    v = sip_round32(v, 255)
+    v = sip_round32(v, sip_rotl32(v, 16))
+    return bit_and(v, 4294967295)
+}
+
+fn sip_tag_u32(key: int, word: int) -> int {
+    return sip_finalize32(sip_mix_word(sip_init_state(key), word))
+}

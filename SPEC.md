@@ -206,3 +206,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_crc32.ti`: Hardware-accelerated IEEE 802.3 CRC-32 (`0xEDB88320`) byte/u32 LE/BE stepping, finalize, and verify helpers.
 - `std_base32.ti`: Hardware-accelerated RFC 4648 Base32 alphabet encode/decode, padding/length math, and 5-bit packing helpers.
 - `std_zigzag.ti`: Hardware-accelerated ZigZag signed integer coding and LEB128 7-bit continuation/packing helpers.
+- `std_xorshift.ti`: Hardware-accelerated Xorshift32 PRNG (`seed`, `next`, `range`, `bool`, `byte`, `u16`, `mix2`).
+- `std_siphash.ti`: Hardware-accelerated 32-bit keyed ARX SipHash-style mixing and tagging helpers.
+- `std_chacha.ti`: Hardware-accelerated ChaCha20 32-bit ARX quarter-round steps and sigma constants.

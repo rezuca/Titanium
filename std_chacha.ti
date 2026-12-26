@@ -1,0 +1,32 @@
+// std_chacha.ti — Hardware-accelerated ChaCha20 32-bit ARX quarter-round steps (uses IR opcodes 31..36, zero libc)
+
+fn cc_rotl32(x: int, r: int) -> int {
+    let v = bit_and(x, 4294967295)
+    let k = bit_and(r, 31)
+    if k == 0 { return v }
+    return bit_or(bit_and(bit_shl(v, k), 4294967295), bit_shr(v, 32 - k))
+}
+
+fn cc_sigma0() -> int {
+    return 1634760805
+}
+
+fn cc_sigma1() -> int {
+    return 857760878
+}
+
+fn cc_qr_step_a(a: int, b: int) -> int {
+    return bit_and(a + b, 4294967295)
+}
+
+fn cc_qr_step_b(d: int, a: int) -> int {
+    return cc_rotl32(bit_xor(d, a), 16)
+}
+
+fn cc_qr_step_c(c: int, d: int) -> int {
+    return bit_and(c + d, 4294967295)
+}
+
+fn cc_qr_step_d(b: int, c: int) -> int {
+    return cc_rotl32(bit_xor(b, c), 12)
+}

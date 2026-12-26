@@ -2435,4 +2435,40 @@ if ! printf '%s\n' "$s45_flat" | grep -q -- "3554254475 1 8 6 65 50 26 1 0 0 1 2
 fi
 echo "  PASS (std_crc32, std_base32, std_zigzag)"
 
+# Smoke test for std_xorshift.ti, std_siphash.ti, std_chacha.ti
+cat std_xorshift.ti std_siphash.ti std_chacha.ti > "$T/ti_step46_suite.ti"
+cat >> "$T/ti_step46_suite.ti" << 'TISRC'
+print(xs32_seed(0))
+print(xs32_next(1))
+print(xs32_range(1, 100))
+print(xs32_bool(1))
+print(xs32_byte(1))
+print(sip_tag_u32(42, 99))
+print(cc_sigma0())
+print(cc_sigma1())
+let qa = cc_qr_step_a(286331153, 16909060)
+let qb = cc_qr_step_b(19088743, qa)
+let qc = cc_qr_step_c(2609737539, qb)
+let qd = cc_qr_step_d(16909060, qc)
+print(qa)
+print(qb)
+print(qc)
+print(qd)
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step46_suite.ti" -o "$T/ti_step46_suite_elf"
+set +e
+s46_out="$("$T/ti_step46_suite_elf")"
+s46_rc=$?
+set -e
+if [ "$s46_rc" -ne 0 ]; then
+    echo "FAIL: ti_step46_suite_elf exited $s46_rc (stdout: '$s46_out')"
+    exit 1
+fi
+s46_flat="$(printf '%s\n' "$s46_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s46_flat" | grep -q -- "2463534242 270369 69 1 33 265741881 1634760805 857760878 303240213 1366430512 3976168051 3625418463"; then
+    echo "FAIL: ti_step46_suite_elf mismatch (expected '2463534242 270369 69 1 33 265741881 1634760805 857760878 303240213 1366430512 3976168051 3625418463', got '$s46_flat')"
+    exit 1
+fi
+echo "  PASS (std_xorshift, std_siphash, std_chacha)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="
