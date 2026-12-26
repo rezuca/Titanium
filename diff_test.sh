@@ -2588,4 +2588,37 @@ if ! printf '%s\n' "$s49_flat" | grep -q -- "7 5 5 1 1 82 5 82 10 27 5 3 3 30 49
 fi
 echo "  PASS (std_gray, std_hamming, std_morton)"
 
+# Smoke test for std_hilbert.ti, std_feistel.ti, std_lfsr.ti
+cat std_hilbert.ti std_feistel.ti std_lfsr.ti > "$T/ti_step50_suite.ti"
+cat >> "$T/ti_step50_suite.ti" << 'TISRC'
+print(hilb_is_pow2_side(4))
+print(hilb_xy2d(4, 2, 1))
+print(hilb_d2xy_x(4, 7))
+print(hilb_d2xy_y(4, 7))
+print(hilb_total_cells(4))
+let ct = feis_encrypt_pair(305419896, 51966)
+print(ct)
+print(feis_decrypt_pair(ct, 51966))
+print(lfsr16_period_max())
+print(lfsr16_step(1))
+print(lfsr16_next_byte(42))
+print(lfsr32_step(1))
+print(lfsr32_next_bit(1))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step50_suite.ti" -o "$T/ti_step50_suite_elf"
+set +e
+s50_out="$("$T/ti_step50_suite_elf")"
+s50_rc=$?
+set -e
+if [ "$s50_rc" -ne 0 ]; then
+    echo "FAIL: ti_step50_suite_elf exited $s50_rc (stdout: '$s50_out')"
+    exit 1
+fi
+s50_flat="$(printf '%s\n' "$s50_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s50_flat" | grep -q -- "1 13 1 2 16 2379793861 305419896 65535 46080 168 2734686209 1"; then
+    echo "FAIL: ti_step50_suite_elf mismatch (expected '1 13 1 2 16 2379793861 305419896 65535 46080 168 2734686209 1', got '$s50_flat')"
+    exit 1
+fi
+echo "  PASS (std_hilbert, std_feistel, std_lfsr)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

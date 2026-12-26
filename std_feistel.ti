@@ -1,0 +1,52 @@
+// std_feistel.ti — Hardware-accelerated invertible 4-round 32-bit balanced Feistel permutation (uses IR opcodes 31..36)
+
+fn feis_key_schedule(key: int, r: int) -> int {
+    let k = bit_and(key, 65535)
+    return bit_and(bit_xor(k + r * 40503, bit_shl(r, 5)), 65535)
+}
+
+fn feis_round_fn(half: int, subkey: int) -> int {
+    let x = bit_xor(bit_and(half, 65535), bit_and(subkey, 65535))
+    let m = bit_and(x * 37549 + 12345, 65535)
+    return bit_xor(m, bit_shr(m, 7))
+}
+
+fn feis_pack(hi: int, lo: int) -> int {
+    return bit_or(bit_shl(bit_and(hi, 65535), 16), bit_and(lo, 65535))
+}
+
+fn feis_hi(block: int) -> int {
+    return bit_and(bit_shr(block, 16), 65535)
+}
+
+fn feis_lo(block: int) -> int {
+    return bit_and(block, 65535)
+}
+
+fn feis_encrypt_pair(block: int, key: int) -> int {
+    let mut l = feis_hi(block)
+    let mut r = feis_lo(block)
+    let mut i = 0
+    while i < 4 {
+        let nl = r
+        let nr = bit_xor(l, feis_round_fn(r, feis_key_schedule(key, i)))
+        l = nl
+        r = nr
+        i = i + 1
+    }
+    return feis_pack(l, r)
+}
+
+fn feis_decrypt_pair(block: int, key: int) -> int {
+    let mut l = feis_hi(block)
+    let mut r = feis_lo(block)
+    let mut i = 3
+    while i >= 0 {
+        let nr = l
+        let nl = bit_xor(r, feis_round_fn(l, feis_key_schedule(key, i)))
+        l = nl
+        r = nr
+        i = i - 1
+    }
+    return feis_pack(l, r)
+}

@@ -218,3 +218,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_gray.ti`: Hardware-accelerated binary reflected Gray code encode/decode, next/prev, adjacency, diff-bit, and Hamming helpers.
 - `std_hamming.ti`: Hardware-accelerated Hamming(7,4) single-bit ECC encoder, syndrome, error-flip, corrector, and decoder.
 - `std_morton.ti`: Hardware-accelerated 2D Morton (Z-order) spatial curve encoding, decoding, quadrant, and neighbor helpers.
+- `std_hilbert.ti`: Hardware-accelerated 2D Hilbert space-filling curve (`xy2d`, `d2xy`, distance estimate, grid helpers).
+- `std_feistel.ti`: Hardware-accelerated invertible 4-round 32-bit balanced Feistel block permutation (encrypt/decrypt/key schedule).
+- `std_lfsr.ti`: Hardware-accelerated 16-bit and 32-bit Galois LFSR stream generators.

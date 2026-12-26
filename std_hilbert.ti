@@ -1,0 +1,97 @@
+// std_hilbert.ti — Hardware-accelerated 2D Hilbert space-filling curve (uses IR opcodes 31..36, zero libc)
+
+fn hilb_is_pow2_side(n: int) -> int {
+    if n <= 0 { return 0 }
+    if bit_and(n, n - 1) == 0 { return 1 }
+    return 0
+}
+
+fn hilb_xy2d(n: int, x0: int, y0: int) -> int {
+    let mut x = x0
+    let mut y = y0
+    let mut d = 0
+    let mut s = bit_shr(n, 1)
+    while s > 0 {
+        let mut rx = 0
+        let mut ry = 0
+        if bit_and(x, s) > 0 { rx = 1 }
+        if bit_and(y, s) > 0 { ry = 1 }
+        d = d + s * s * bit_xor(3 * rx, ry)
+        if ry == 0 {
+            if rx == 1 {
+                x = s - 1 - x
+                y = s - 1 - y
+            }
+            let t = x
+            x = y
+            y = t
+        }
+        s = bit_shr(s, 1)
+    }
+    return d
+}
+
+fn hilb_d2xy_x(n: int, d0: int) -> int {
+    let mut t = d0
+    let mut x = 0
+    let mut y = 0
+    let mut s = 1
+    while s < n {
+        let rx = bit_and(bit_shr(t, 1), 1)
+        let ry = bit_and(bit_xor(t, rx), 1)
+        if ry == 0 {
+            if rx == 1 {
+                x = s - 1 - x
+                y = s - 1 - y
+            }
+            let tmp = x
+            x = y
+            y = tmp
+        }
+        x = x + s * rx
+        y = y + s * ry
+        t = bit_shr(t, 2)
+        s = bit_shl(s, 1)
+    }
+    return x
+}
+
+fn hilb_d2xy_y(n: int, d0: int) -> int {
+    let mut t = d0
+    let mut x = 0
+    let mut y = 0
+    let mut s = 1
+    while s < n {
+        let rx = bit_and(bit_shr(t, 1), 1)
+        let ry = bit_and(bit_xor(t, rx), 1)
+        if ry == 0 {
+            if rx == 1 {
+                x = s - 1 - x
+                y = s - 1 - y
+            }
+            let tmp = x
+            x = y
+            y = tmp
+        }
+        x = x + s * rx
+        y = y + s * ry
+        t = bit_shr(t, 2)
+        s = bit_shl(s, 1)
+    }
+    return y
+}
+
+fn hilb_dist_approx(n: int, d1: int, d2: int) -> int {
+    let dx = hilb_d2xy_x(n, d1) - hilb_d2xy_x(n, d2)
+    let dy = hilb_d2xy_y(n, d1) - hilb_d2xy_y(n, d2)
+    let mut adx = dx
+    let mut ady = dy
+    if adx < 0 { adx = 0 - adx }
+    if ady < 0 { ady = 0 - ady }
+    return adx + ady
+}
+
+fn hilb_total_cells(n: int) -> int {
+    if n <= 0 { return 0 }
+    return n * n
+}

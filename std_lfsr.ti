@@ -1,0 +1,60 @@
+// std_lfsr.ti — Hardware-accelerated 16-bit and 32-bit Galois LFSR stream generators (uses IR opcodes 31..36)
+
+fn lfsr16_period_max() -> int {
+    return 65535
+}
+
+fn lfsr16_step(state: int) -> int {
+    let s = bit_and(state, 65535)
+    if s == 0 { return 1 }
+    let lsb = bit_and(s, 1)
+    let mut nxt = bit_shr(s, 1)
+    if lsb == 1 {
+        nxt = bit_xor(nxt, 46080)
+    }
+    return bit_and(nxt, 65535)
+}
+
+fn lfsr16_next_byte(state: int) -> int {
+    let mut s = state
+    let mut out = 0
+    let mut i = 0
+    while i < 8 {
+        s = lfsr16_step(s)
+        out = bit_or(bit_shl(out, 1), bit_and(s, 1))
+        i = i + 1
+    }
+    return out
+}
+
+fn lfsr32_mask_seed(seed: int) -> int {
+    let s = bit_and(seed, 4294967295)
+    if s == 0 { return 1 }
+    return s
+}
+
+fn lfsr32_step(state: int) -> int {
+    let s = lfsr32_mask_seed(state)
+    let lsb = bit_and(s, 1)
+    let mut nxt = bit_shr(s, 1)
+    if lsb == 1 {
+        nxt = bit_xor(nxt, 2734686209)
+    }
+    return bit_and(nxt, 4294967295)
+}
+
+fn lfsr32_next_bit(state: int) -> int {
+    return bit_and(lfsr32_step(state), 1)
+}
+
+fn lfsr32_next_byte(state: int) -> int {
+    let mut s = state
+    let mut out = 0
+    let mut i = 0
+    while i < 8 {
+        s = lfsr32_step(s)
+        out = bit_or(bit_shl(out, 1), bit_and(s, 1))
+        i = i + 1
+    }
+    return out
+}
