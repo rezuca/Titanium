@@ -3624,11 +3624,20 @@ fn opt_ir(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, ir_s: SVec, opt_stats: 
                 vec_set(reg_ck, d, 0)
             }
         } else if op >= 31 and op <= 35 {
-            if ak == 1 and bk == 1 {
+            if vec_get(reg_ck, a) == 1 and vec_get(reg_ck, b) == 1 {
+                let av = vec_get(reg_cv, a)
+                let bv = vec_get(reg_cv, b)
                 let res = ti_bit_arith(op, av, bv)
-                vec_set(ir_op, i, 1); vec_set(ir_a, i, res); vec_set(ir_b, i, 0); svec_set(ir_s, i, "")
-                vec_set(rk, d, 1); vec_set(rv, d, res); folded += 1
-            } else { vec_set(rk, d, 0) }
+                vec_set(ir_op, i, 1)
+                vec_set(ir_a, i, res)
+                vec_set(ir_b, i, 0)
+                svec_set(ir_s, i, "")
+                vec_set(reg_ck, d, 1)
+                vec_set(reg_cv, d, res)
+                folds += 1
+            } else {
+                vec_set(reg_ck, d, 0)
+            }
         } else if op == 28 or op == 29 {
             if vec_get(reg_ck, a) == 3 and vec_get(reg_ck, b) == 3 {
                 let av = vec_get(reg_cv, a)
