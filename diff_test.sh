@@ -2510,4 +2510,44 @@ if ! printf '%s\n' "$s47_flat" | grep -q -- "64 202 232 1074267136 69206144 5371
 fi
 echo "  PASS (std_sha256, std_utf8_bit, std_adler32)"
 
+# Smoke test for std_rgba.ti, std_leb128.ti, std_hash32.ti
+cat std_rgba.ti std_leb128.ti std_hash32.ti > "$T/ti_step48_suite.ti"
+cat >> "$T/ti_step48_suite.ti" << 'TISRC'
+let px = rgba_pack(255, 128, 64, 255)
+print(px)
+print(rgba_r(px))
+print(rgba_g(px))
+print(rgba_b(px))
+print(rgba_a(px))
+print(rgba_rgb_to_gray(255, 128, 64))
+print(rgba_blend_ch(200, 100, 128))
+print(rgba_invert_rgb(px))
+print(rgba_is_opaque(px))
+print(leb_chunk7(42))
+print(leb_has_more(300))
+print(leb_cont_byte(42))
+print(leb_u_byte_count(300))
+print(leb_s_byte_count(10000))
+print(leb_decode_step(101, 1, 7))
+print(h32_jenkins_final(h32_jenkins_step(0, 65)))
+print(h32_wang(123))
+print(h32_knuth(7))
+print(h32_bucket(h32_jenkins_final(h32_jenkins_step(0, 65)), 16))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step48_suite.ti" -o "$T/ti_step48_suite_elf"
+set +e
+s48_out="$("$T/ti_step48_suite_elf")"
+s48_rc=$?
+set -e
+if [ "$s48_rc" -ne 0 ]; then
+    echo "FAIL: ti_step48_suite_elf exited $s48_rc (stdout: '$s48_out')"
+    exit 1
+fi
+s48_flat="$(printf '%s\n' "$s48_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s48_flat" | grep -q -- "4286595327 255 128 64 255 158 150 8372223 1 42 1 170 2 3 229 2181104624 1144277844 1401181143 0"; then
+    echo "FAIL: ti_step48_suite_elf mismatch (expected '4286595327 255 128 64 255 158 150 8372223 1 42 1 170 2 3 229 2181104624 1144277844 1401181143 0', got '$s48_flat')"
+    exit 1
+fi
+echo "  PASS (std_rgba, std_leb128, std_hash32)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

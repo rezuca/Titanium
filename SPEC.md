@@ -212,3 +212,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_sha256.ti`: Hardware-accelerated SHA-256 32-bit bitwise helpers (`ch`, `maj`, `bsig0`/`bsig1`, `ssig0`/`ssig1`, `rotr32`).
 - `std_utf8_bit.ti`: Hardware-accelerated UTF-8 byte classification, sequence length, continuation payload, and 2/3-byte encoding/decoding.
 - `std_adler32.ti`: Hardware-accelerated zlib Adler-32 rolling checksum step, state accessors, finalize, and verify helpers.
+- `std_rgba.ti`: Hardware-accelerated 32-bit RGBA pixel packing/unpacking, grayscale luma, alpha blend, RGB invert, and opacity check.
+- `std_leb128.ti`: Hardware-accelerated unsigned/signed LEB128 byte-count, continuation framing, and decode-step helpers.
+- `std_hash32.ti`: Hardware-accelerated Jenkins one-at-a-time, Thomas Wang, Knuth, and SplitMix 32-bit integer hashes.

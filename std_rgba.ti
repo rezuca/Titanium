@@ -1,0 +1,43 @@
+// std_rgba.ti — Hardware-accelerated 32-bit RGBA pixel packing, extraction, and blending (uses IR opcodes 31..36)
+
+fn rgba_pack(r: int, g: int, b: int, a: int) -> int {
+    let pr = bit_shl(bit_and(r, 255), 24)
+    let pg = bit_shl(bit_and(g, 255), 16)
+    let pb = bit_shl(bit_and(b, 255), 8)
+    let pa = bit_and(a, 255)
+    return bit_or(bit_or(pr, pg), bit_or(pb, pa))
+}
+
+fn rgba_r(px: int) -> int {
+    return bit_and(bit_shr(px, 24), 255)
+}
+
+fn rgba_g(px: int) -> int {
+    return bit_and(bit_shr(px, 16), 255)
+}
+
+fn rgba_b(px: int) -> int {
+    return bit_and(bit_shr(px, 8), 255)
+}
+
+fn rgba_a(px: int) -> int {
+    return bit_and(px, 255)
+}
+
+fn rgba_rgb_to_gray(r: int, g: int, b: int) -> int {
+    return (bit_and(r, 255) * 77 + bit_and(g, 255) * 150 + bit_and(b, 255) * 29) / 256
+}
+
+fn rgba_blend_ch(fg: int, bg: int, alpha: int) -> int {
+    let a = bit_and(alpha, 255)
+    return (bit_and(fg, 255) * a + bit_and(bg, 255) * (255 - a)) / 255
+}
+
+fn rgba_invert_rgb(px: int) -> int {
+    return bit_xor(bit_and(px, 4294967295), 4294967040)
+}
+
+fn rgba_is_opaque(px: int) -> int {
+    if bit_and(px, 255) == 255 { return 1 }
+    return 0
+}

@@ -1,0 +1,47 @@
+// std_hash32.ti — Hardware-accelerated Jenkins, Wang, Knuth, and SplitMix 32-bit hashes (uses IR opcodes 31..36)
+
+fn h32_jenkins_step(h: int, b: int) -> int {
+    let mut x = bit_and(h + bit_and(b, 255), 4294967295)
+    x = bit_and(x + bit_and(bit_shl(x, 10), 4294967295), 4294967295)
+    x = bit_xor(x, bit_shr(x, 6))
+    return bit_and(x, 4294967295)
+}
+
+fn h32_jenkins_final(h: int) -> int {
+    let mut x = bit_and(h, 4294967295)
+    x = bit_and(x + bit_and(bit_shl(x, 3), 4294967295), 4294967295)
+    x = bit_xor(x, bit_shr(x, 11))
+    x = bit_and(x + bit_and(bit_shl(x, 15), 4294967295), 4294967295)
+    return bit_and(x, 4294967295)
+}
+
+fn h32_wang(key: int) -> int {
+    let mut k = bit_and(key, 4294967295)
+    k = bit_and(bit_xor(k, 61), 4294967295)
+    k = bit_xor(k, bit_shr(k, 16))
+    k = bit_and(k + bit_and(bit_shl(k, 3), 4294967295), 4294967295)
+    k = bit_xor(k, bit_shr(k, 4))
+    k = bit_and(k * 668265261, 4294967295)
+    k = bit_xor(k, bit_shr(k, 15))
+    return bit_and(k, 4294967295)
+}
+
+fn h32_knuth(x: int) -> int {
+    return bit_and(bit_and(x, 4294967295) * 2654435761, 4294967295)
+}
+
+fn h32_splitmix_step(x: int) -> int {
+    let mut z = bit_and(x + 2654435769, 4294967295)
+    z = bit_and(bit_xor(z, bit_shr(z, 16)) * 2246822507, 4294967295)
+    z = bit_xor(z, bit_shr(z, 13))
+    return bit_and(z, 4294967295)
+}
+
+fn h32_bucket(hash: int, mod_n: int) -> int {
+    if mod_n <= 0 { return 0 }
+    return bit_and(hash, 4294967295) % mod_n
+}
+
+fn h32_pair(a: int, b: int) -> int {
+    return h32_jenkins_final(h32_jenkins_step(h32_knuth(a), bit_and(b, 255)))
+}
