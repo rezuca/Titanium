@@ -1,0 +1,32 @@
+// std_adler32.ti — Hardware-accelerated zlib Adler-32 checksum helpers (uses IR opcodes 31..36)
+
+fn adler_mod() -> int {
+    return 65521
+}
+
+fn adler_init() -> int {
+    return 1
+}
+
+fn adler_a(state: int) -> int {
+    return bit_and(state, 65535)
+}
+
+fn adler_b(state: int) -> int {
+    return bit_and(bit_shr(state, 16), 65535)
+}
+
+fn adler_step(state: int, byte_val: int) -> int {
+    let a = (adler_a(state) + bit_and(byte_val, 255)) % 65521
+    let b = (adler_b(state) + a) % 65521
+    return bit_or(bit_shl(b, 16), a)
+}
+
+fn adler_finalize(state: int) -> int {
+    return bit_and(state, 4294967295)
+}
+
+fn adler_verify(computed: int, expected: int) -> int {
+    if bit_and(computed, 4294967295) == bit_and(expected, 4294967295) { return 1 }
+    return 0
+}

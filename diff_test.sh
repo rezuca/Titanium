@@ -2471,4 +2471,43 @@ if ! printf '%s\n' "$s46_flat" | grep -q -- "2463534242 270369 69 1 33 265741881
 fi
 echo "  PASS (std_xorshift, std_siphash, std_chacha)"
 
+# Smoke test for std_sha256.ti, std_utf8_bit.ti, std_adler32.ti
+cat std_sha256.ti std_utf8_bit.ti std_adler32.ti > "$T/ti_step47_suite.ti"
+cat >> "$T/ti_step47_suite.ti" << 'TISRC'
+print(sha_block_bytes())
+print(sha_ch(240, 204, 170))
+print(sha_maj(240, 204, 170))
+print(sha_bsig0(1))
+print(sha_bsig1(1))
+print(sha_ssig0(16))
+print(sha_ssig1(1024))
+print(u8b_is_ascii(65))
+print(u8b_is_cont(169))
+print(u8b_seq_len(195))
+print(u8b_seq_len(226))
+print(u8b_encode2_hi(233))
+print(u8b_encode2_lo(233))
+print(u8b_decode2(195, 169))
+let ab = adler_step(adler_step(adler_init(), 65), 66)
+print(ab)
+print(adler_a(ab))
+print(adler_b(ab))
+print(adler_verify(ab, 12976260))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step47_suite.ti" -o "$T/ti_step47_suite_elf"
+set +e
+s47_out="$("$T/ti_step47_suite_elf")"
+s47_rc=$?
+set -e
+if [ "$s47_rc" -ne 0 ]; then
+    echo "FAIL: ti_step47_suite_elf exited $s47_rc (stdout: '$s47_out')"
+    exit 1
+fi
+s47_flat="$(printf '%s\n' "$s47_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s47_flat" | grep -q -- "64 202 232 1074267136 69206144 537133058 41943041 1 1 2 3 195 169 233 12976260 132 198 1"; then
+    echo "FAIL: ti_step47_suite_elf mismatch (expected '64 202 232 1074267136 69206144 537133058 41943041 1 1 2 3 195 169 233 12976260 132 198 1', got '$s47_flat')"
+    exit 1
+fi
+echo "  PASS (std_sha256, std_utf8_bit, std_adler32)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -1,0 +1,44 @@
+// std_sha256.ti — Hardware-accelerated SHA-256 32-bit bitwise schedule/compression functions (uses IR opcodes 31..36)
+
+fn sha_block_bytes() -> int {
+    return 64
+}
+
+fn sha_rotr32(x: int, r: int) -> int {
+    let v = bit_and(x, 4294967295)
+    let k = bit_and(r, 31)
+    if k == 0 { return v }
+    return bit_or(bit_shr(v, k), bit_and(bit_shl(v, 32 - k), 4294967295))
+}
+
+fn sha_ch(x: int, y: int, z: int) -> int {
+    let vx = bit_and(x, 4294967295)
+    let vy = bit_and(y, 4294967295)
+    let vz = bit_and(z, 4294967295)
+    return bit_xor(bit_and(vx, vy), bit_and(bit_not(vx), vz))
+}
+
+fn sha_maj(x: int, y: int, z: int) -> int {
+    let vx = bit_and(x, 4294967295)
+    let vy = bit_and(y, 4294967295)
+    let vz = bit_and(z, 4294967295)
+    return bit_xor(bit_xor(bit_and(vx, vy), bit_and(vx, vz)), bit_and(vy, vz))
+}
+
+fn sha_bsig0(x: int) -> int {
+    return bit_xor(bit_xor(sha_rotr32(x, 2), sha_rotr32(x, 13)), sha_rotr32(x, 22))
+}
+
+fn sha_bsig1(x: int) -> int {
+    return bit_xor(bit_xor(sha_rotr32(x, 6), sha_rotr32(x, 11)), sha_rotr32(x, 25))
+}
+
+fn sha_ssig0(x: int) -> int {
+    let v = bit_and(x, 4294967295)
+    return bit_xor(bit_xor(sha_rotr32(v, 7), sha_rotr32(v, 18)), bit_shr(v, 3))
+}
+
+fn sha_ssig1(x: int) -> int {
+    let v = bit_and(x, 4294967295)
+    return bit_xor(bit_xor(sha_rotr32(v, 17), sha_rotr32(v, 19)), bit_shr(v, 10))
+}

@@ -238,3 +238,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_xorshift.ti`: Hardware-accelerated Xorshift32 PRNG (`seed`, `next`, `range`, `bool`, `byte`, `u16`, `mix2`).
 - `std_siphash.ti`: Hardware-accelerated 32-bit keyed ARX SipHash-style mixing and tagging helpers.
 - `std_chacha.ti`: Hardware-accelerated ChaCha20 32-bit ARX quarter-round steps and sigma constants.
+- `std_sha256.ti`: Hardware-accelerated SHA-256 32-bit bitwise helpers (`ch`, `maj`, `bsig0`/`bsig1`, `ssig0`/`ssig1`, `rotr32`).
+- `std_utf8_bit.ti`: Hardware-accelerated UTF-8 byte classification, sequence length, continuation payload, and 2/3-byte encoding/decoding.
+- `std_adler32.ti`: Hardware-accelerated zlib Adler-32 rolling checksum step, state accessors, finalize, and verify helpers.
