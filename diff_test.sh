@@ -2550,4 +2550,42 @@ if ! printf '%s\n' "$s48_flat" | grep -q -- "4286595327 255 128 64 255 158 150 8
 fi
 echo "  PASS (std_rgba, std_leb128, std_hash32)"
 
+# Smoke test for std_gray.ti, std_hamming.ti, std_morton.ti
+cat std_gray.ti std_hamming.ti std_morton.ti > "$T/ti_step49_suite.ti"
+cat >> "$T/ti_step49_suite.ti" << 'TISRC'
+print(gray_encode(5))
+print(gray_decode(gray_encode(5)))
+print(gray_next(gray_encode(5)))
+print(gray_is_adjacent(gray_encode(5), gray_encode(6)))
+print(gray_hamming(gray_encode(5), gray_encode(6)))
+let hc = ham74_encode(10)
+let hn = ham74_flip_bit(hc, 5)
+print(hc)
+print(ham74_syndrome(hn))
+print(ham74_correct(hn))
+print(ham74_decode(hn))
+let mz = morton_encode2(5, 3)
+print(mz)
+print(morton_decode2_x(mz))
+print(morton_decode2_y(mz))
+print(morton_quadrant(mz))
+print(morton_neighbor_e(mz))
+print(morton_neighbor_n(mz))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step49_suite.ti" -o "$T/ti_step49_suite_elf"
+set +e
+s49_out="$("$T/ti_step49_suite_elf")"
+s49_rc=$?
+set -e
+if [ "$s49_rc" -ne 0 ]; then
+    echo "FAIL: ti_step49_suite_elf exited $s49_rc (stdout: '$s49_out')"
+    exit 1
+fi
+s49_flat="$(printf '%s\n' "$s49_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s49_flat" | grep -q -- "7 5 5 1 1 82 5 82 10 27 5 3 3 30 49"; then
+    echo "FAIL: ti_step49_suite_elf mismatch (expected '7 5 5 1 1 82 5 82 10 27 5 3 3 30 49', got '$s49_flat')"
+    exit 1
+fi
+echo "  PASS (std_gray, std_hamming, std_morton)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

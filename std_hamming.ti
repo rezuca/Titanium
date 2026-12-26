@@ -1,0 +1,71 @@
+// std_hamming.ti — Hardware-accelerated Hamming(7,4) single-bit ECC encoder/decoder (uses IR opcodes 31..36, zero libc)
+
+fn ham74_parity_even(x: int) -> int {
+    let mut v = x
+    let mut p = 0
+    while v > 0 {
+        p = bit_xor(p, bit_and(v, 1))
+        v = bit_shr(v, 1)
+    }
+    return p
+}
+
+fn ham74_encode(nibble: int) -> int {
+    let d1 = bit_and(nibble, 1)
+    let d2 = bit_and(bit_shr(nibble, 1), 1)
+    let d3 = bit_and(bit_shr(nibble, 2), 1)
+    let d4 = bit_and(bit_shr(nibble, 3), 1)
+    let p1 = bit_xor(bit_xor(d1, d2), d4)
+    let p2 = bit_xor(bit_xor(d1, d3), d4)
+    let p3 = bit_xor(bit_xor(d2, d3), d4)
+    let mut code = p1
+    code = bit_or(code, bit_shl(p2, 1))
+    code = bit_or(code, bit_shl(d1, 2))
+    code = bit_or(code, bit_shl(p3, 3))
+    code = bit_or(code, bit_shl(d2, 4))
+    code = bit_or(code, bit_shl(d3, 5))
+    code = bit_or(code, bit_shl(d4, 6))
+    return code
+}
+
+fn ham74_syndrome(code: int) -> int {
+    let b1 = bit_and(code, 1)
+    let b2 = bit_and(bit_shr(code, 1), 1)
+    let b3 = bit_and(bit_shr(code, 2), 1)
+    let b4 = bit_and(bit_shr(code, 3), 1)
+    let b5 = bit_and(bit_shr(code, 4), 1)
+    let b6 = bit_and(bit_shr(code, 5), 1)
+    let b7 = bit_and(bit_shr(code, 6), 1)
+    let s1 = bit_xor(bit_xor(b1, b3), bit_xor(b5, b7))
+    let s2 = bit_xor(bit_xor(b2, b3), bit_xor(b6, b7))
+    let s3 = bit_xor(bit_xor(b4, b5), bit_xor(b6, b7))
+    return bit_or(bit_or(s1, bit_shl(s2, 1)), bit_shl(s3, 2))
+}
+
+fn ham74_has_error(code: int) -> int {
+    if ham74_syndrome(code) != 0 { return 1 }
+    return 0
+}
+
+fn ham74_flip_bit(code: int, pos1: int) -> int {
+    if pos1 < 1 or pos1 > 7 { return code }
+    return bit_xor(code, bit_shl(1, pos1 - 1))
+}
+
+fn ham74_correct(code: int) -> int {
+    let syn = ham74_syndrome(code)
+    if syn == 0 { return bit_and(code, 127) }
+    return bit_and(bit_xor(code, bit_shl(1, syn - 1)), 127)
+}
+
+fn ham74_extract_data(code: int) -> int {
+    let d1 = bit_and(bit_shr(code, 2), 1)
+    let d2 = bit_and(bit_shr(code, 4), 1)
+    let d3 = bit_and(bit_shr(code, 5), 1)
+    let d4 = bit_and(bit_shr(code, 6), 1)
+    return bit_or(bit_or(d1, bit_shl(d2, 1)), bit_or(bit_shl(d3, 2), bit_shl(d4, 3)))
+}
+
+fn ham74_decode(code: int) -> int {
+    return ham74_extract_data(ham74_correct(code))
+}

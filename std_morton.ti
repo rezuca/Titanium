@@ -1,0 +1,43 @@
+// std_morton.ti — Hardware-accelerated 2D Morton (Z-order) spatial curve coding (uses IR opcodes 31..36, zero libc)
+
+fn morton_part1by1(x: int) -> int {
+    let mut n = bit_and(x, 65535)
+    n = bit_and(bit_or(n, bit_shl(n, 8)), 16711935)
+    n = bit_and(bit_or(n, bit_shl(n, 4)), 252645135)
+    n = bit_and(bit_or(n, bit_shl(n, 2)), 858993459)
+    n = bit_and(bit_or(n, bit_shl(n, 1)), 1431655765)
+    return n
+}
+
+fn morton_compact1by1(z: int) -> int {
+    let mut n = bit_and(z, 1431655765)
+    n = bit_and(bit_or(n, bit_shr(n, 1)), 858993459)
+    n = bit_and(bit_or(n, bit_shr(n, 2)), 252645135)
+    n = bit_and(bit_or(n, bit_shr(n, 4)), 16711935)
+    n = bit_and(bit_or(n, bit_shr(n, 8)), 65535)
+    return n
+}
+
+fn morton_encode2(x: int, y: int) -> int {
+    return bit_or(morton_part1by1(x), bit_shl(morton_part1by1(y), 1))
+}
+
+fn morton_decode2_x(z: int) -> int {
+    return morton_compact1by1(z)
+}
+
+fn morton_decode2_y(z: int) -> int {
+    return morton_compact1by1(bit_shr(z, 1))
+}
+
+fn morton_quadrant(z: int) -> int {
+    return bit_and(z, 3)
+}
+
+fn morton_neighbor_e(z: int) -> int {
+    return morton_encode2(morton_decode2_x(z) + 1, morton_decode2_y(z))
+}
+
+fn morton_neighbor_n(z: int) -> int {
+    return morton_encode2(morton_decode2_x(z), morton_decode2_y(z) + 1)
+}

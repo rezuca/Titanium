@@ -244,3 +244,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_rgba.ti`: Hardware-accelerated 32-bit RGBA pixel packing/unpacking, grayscale luma, alpha blend, RGB invert, and opacity check.
 - `std_leb128.ti`: Hardware-accelerated unsigned/signed LEB128 byte-count, continuation framing, and decode-step helpers.
 - `std_hash32.ti`: Hardware-accelerated Jenkins one-at-a-time, Thomas Wang, Knuth, and SplitMix 32-bit integer hashes.
+- `std_gray.ti`: Hardware-accelerated binary reflected Gray code encode/decode, next/prev, adjacency, diff-bit, and Hamming helpers.
+- `std_hamming.ti`: Hardware-accelerated Hamming(7,4) single-bit ECC encoder, syndrome, error-flip, corrector, and decoder.
+- `std_morton.ti`: Hardware-accelerated 2D Morton (Z-order) spatial curve encoding, decoding, quadrant, and neighbor helpers.
