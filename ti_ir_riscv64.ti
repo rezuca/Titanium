@@ -251,7 +251,7 @@ fn linear_scan_alloc(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, start_i: int
         if op == 1 or op == 2 or op == 3 or op == 4 or op == 26 or op == 30 { has_def = true }
         if op == 6 or op == 7 or op == 8 or op == 9 or op == 10 { has_def = true; has_a = true; has_b = true }
         if op >= 13 and op <= 18 { has_def = true; has_a = true; has_b = true }
-        if op == 28 or op == 29 { has_def = true; has_a = true; has_b = true }
+        if op == 28 or op == 29 or (op >= 31 and op <= 35) { has_def = true; has_a = true; has_b = true }
         if op == 5 or op == 11 or op == 12 or op == 21 or op == 25 or op == 30 { has_a = true }
 
         if has_def and d >= 0 and d < 256 {
@@ -571,6 +571,31 @@ fn compile_ir_pass(
             if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
             cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
             emit_u32(c, cc, rv_r(32, 6, 5, 0, 5)) // sub t0, t0, t1
+            rv_store_vreg(c, cc, 5, d, reg_map)
+        } else if op == 31 {
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
+            emit_u32(c, cc, rv_r(0, 6, 5, 7, 5)) // and t0, t0, t1
+            rv_store_vreg(c, cc, 5, d, reg_map)
+        } else if op == 32 {
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
+            emit_u32(c, cc, rv_r(0, 6, 5, 6, 5)) // or t0, t0, t1
+            rv_store_vreg(c, cc, 5, d, reg_map)
+        } else if op == 33 {
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
+            emit_u32(c, cc, rv_r(0, 6, 5, 4, 5)) // xor t0, t0, t1
+            rv_store_vreg(c, cc, 5, d, reg_map)
+        } else if op == 34 {
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
+            emit_u32(c, cc, rv_r(0, 6, 5, 1, 5)) // sll t0, t0, t1
+            rv_store_vreg(c, cc, 5, d, reg_map)
+        } else if op == 35 {
+            if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }
+            cached_r = d; rv_load_vreg(c, cc, 6, b, reg_map)
+            emit_u32(c, cc, rv_r(32, 6, 5, 5, 5)) // sra t0, t0, t1
             rv_store_vreg(c, cc, 5, d, reg_map)
         } else if op == 8 {
             if cached_r != a { rv_load_vreg(c, cc, 5, a, reg_map) }

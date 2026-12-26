@@ -441,6 +441,21 @@ while pass < 2 {
         } else if op == 8 {
             arm_mul_reg(code, cc, d % 15, a % 15, b % 15)
             last_reg = d % 15
+        } else if op == 31 {
+            emit_u32(code, cc, 2315255808 + (b % 15) * 65536 + (a % 15) * 32 + (d % 15)) // and
+            last_reg = d % 15
+        } else if op == 32 {
+            emit_u32(code, cc, 2852126720 + (b % 15) * 65536 + (a % 15) * 32 + (d % 15)) // orr
+            last_reg = d % 15
+        } else if op == 33 {
+            emit_u32(code, cc, 3388997632 + (b % 15) * 65536 + (a % 15) * 32 + (d % 15)) // eor
+            last_reg = d % 15
+        } else if op == 34 {
+            emit_u32(code, cc, 2596282368 + (b % 15) * 65536 + (a % 15) * 32 + (d % 15)) // lslv
+            last_reg = d % 15
+        } else if op == 35 {
+            emit_u32(code, cc, 2596284416 + (b % 15) * 65536 + (a % 15) * 32 + (d % 15)) // asrv
+            last_reg = d % 15
         } else if op == 9 {
             // Explicit cbz zero-divisor guard for deterministic DIV-by-zero == 0
             arm_cbz_delta(code, cc, b % 15, 12)

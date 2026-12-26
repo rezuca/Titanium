@@ -2292,4 +2292,37 @@ if ! printf '%s\n' "$s41_flat" | grep -q -- "256 512 1024 2048 65536 1 0 1 3 128
 fi
 echo "  PASS (std_clone, std_futex, std_inotify)"
 
+# Smoke test for native bitwise & shift IR opcodes 31..35 (bit_and, bit_or, bit_xor, bit_shl, bit_shr)
+cat > "$T/ti_step42_bitwise_suite.ti" << 'TISRC'
+fn test_dyn(x: int, y: int) -> int {
+    print(bit_and(x, y))
+    print(bit_or(x, y))
+    print(bit_xor(x, y))
+    print(bit_shl(x, 3))
+    print(bit_shr(y, 2))
+    return 0
+}
+print(bit_and(255, 15))
+print(bit_or(240, 15))
+print(bit_xor(255, 170))
+print(bit_shl(1, 10))
+print(bit_shr(1024, 3))
+test_dyn(170, 204)
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step42_bitwise_suite.ti" -o "$T/ti_step42_bitwise_suite_elf"
+set +e
+s42_out="$("$T/ti_step42_bitwise_suite_elf")"
+s42_rc=$?
+set -e
+if [ "$s42_rc" -ne 0 ]; then
+    echo "FAIL: ti_step42_bitwise_suite_elf exited $s42_rc (stdout: '$s42_out')"
+    exit 1
+fi
+s42_flat="$(printf '%s\n' "$s42_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s42_flat" | grep -q -- "15 255 85 1024 128 136 238 102 1360 51"; then
+    echo "FAIL: ti_step42_bitwise_suite_elf mismatch (expected '15 255 85 1024 128 136 238 102 1360 51', got '$s42_flat')"
+    exit 1
+fi
+echo "  PASS (native bitwise & shift IR opcodes 31..35)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

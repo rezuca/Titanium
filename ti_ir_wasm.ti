@@ -357,6 +357,26 @@ fn emit_wasm_func_body(
                 w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
                 emit_u8(body, bc, 129) // i64.rem_s
                 w_local_set(body, bc, reg_base + d)
+            } else if op == 31 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 131) // i64.and
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 32 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 132) // i64.or
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 33 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 133) // i64.xor
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 34 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 134) // i64.shl
+                w_local_set(body, bc, reg_base + d)
+            } else if op == 35 {
+                w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
+                emit_u8(body, bc, 135) // i64.shr_s
+                w_local_set(body, bc, reg_base + d)
             } else if op == 11 {
                 if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
                     w_i32_const(body, bc, vec_get(reg_str_off, a))

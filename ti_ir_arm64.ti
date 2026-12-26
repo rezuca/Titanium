@@ -196,7 +196,7 @@ fn linear_scan_alloc(ir_op: Vec, ir_dst: Vec, ir_a: Vec, ir_b: Vec, start_i: int
         if op == 1 or op == 2 or op == 3 or op == 4 or op == 26 or op == 30 { has_def = true }
         if op == 6 or op == 7 or op == 8 or op == 9 or op == 10 { has_def = true; has_a = true; has_b = true }
         if op >= 13 and op <= 18 { has_def = true; has_a = true; has_b = true }
-        if op == 28 or op == 29 { has_def = true; has_a = true; has_b = true }
+        if op == 28 or op == 29 or (op >= 31 and op <= 35) { has_def = true; has_a = true; has_b = true }
         if op == 5 or op == 11 or op == 12 or op == 21 or op == 25 or op == 30 { has_a = true }
 
         if has_def and d >= 0 and d < 1024 {
@@ -548,6 +548,36 @@ fn compile_ir_pass(
             cached_r = d
             a64_load_vreg_x1(c, cc, b, reg_map)
             emit_u32(c, cc, 3405840384) // 0xcb010000: sub x0, x0, x1
+            a64_store_vreg_x0(c, cc, d, reg_map)
+        } else if op == 31 {
+            if cached_r != a { a64_load_vreg_x0(c, cc, a, reg_map) }
+            cached_r = d
+            a64_load_vreg_x1(c, cc, b, reg_map)
+            emit_u32(c, cc, 2315321344) // 0x8a010000: and x0, x0, x1
+            a64_store_vreg_x0(c, cc, d, reg_map)
+        } else if op == 32 {
+            if cached_r != a { a64_load_vreg_x0(c, cc, a, reg_map) }
+            cached_r = d
+            a64_load_vreg_x1(c, cc, b, reg_map)
+            emit_u32(c, cc, 2852192256) // 0xaa010000: orr x0, x0, x1
+            a64_store_vreg_x0(c, cc, d, reg_map)
+        } else if op == 33 {
+            if cached_r != a { a64_load_vreg_x0(c, cc, a, reg_map) }
+            cached_r = d
+            a64_load_vreg_x1(c, cc, b, reg_map)
+            emit_u32(c, cc, 3389063168) // 0xca010000: eor x0, x0, x1
+            a64_store_vreg_x0(c, cc, d, reg_map)
+        } else if op == 34 {
+            if cached_r != a { a64_load_vreg_x0(c, cc, a, reg_map) }
+            cached_r = d
+            a64_load_vreg_x1(c, cc, b, reg_map)
+            emit_u32(c, cc, 2596347904) // 0x9ac12000: lslv x0, x0, x1
+            a64_store_vreg_x0(c, cc, d, reg_map)
+        } else if op == 35 {
+            if cached_r != a { a64_load_vreg_x0(c, cc, a, reg_map) }
+            cached_r = d
+            a64_load_vreg_x1(c, cc, b, reg_map)
+            emit_u32(c, cc, 2596349952) // 0x9ac12800: asrv x0, x0, x1
             a64_store_vreg_x0(c, cc, d, reg_map)
         } else if op == 8 {
             if cached_r != a { a64_load_vreg_x0(c, cc, a, reg_map) }

@@ -440,6 +440,36 @@ while pass < 2 {
             emit_u8(code, cc, 72); emit_u8(code, cc, 15); emit_u8(code, cc, 175); emit_u8(code, cc, 193)
             x64_store_rax_off(code, cc, vreg_off(d))
             last_vreg = d
+        } else if op == 31 {
+            x64_load_rax_off(code, cc, vreg_off(a))
+            x64_load_rcx_off(code, cc, vreg_off(b))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 33); emit_u8(code, cc, 200) // and rax, rcx
+            x64_store_rax_off(code, cc, vreg_off(d))
+            last_vreg = d
+        } else if op == 32 {
+            x64_load_rax_off(code, cc, vreg_off(a))
+            x64_load_rcx_off(code, cc, vreg_off(b))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 9); emit_u8(code, cc, 200) // or rax, rcx
+            x64_store_rax_off(code, cc, vreg_off(d))
+            last_vreg = d
+        } else if op == 33 {
+            x64_load_rax_off(code, cc, vreg_off(a))
+            x64_load_rcx_off(code, cc, vreg_off(b))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 49); emit_u8(code, cc, 200) // xor rax, rcx
+            x64_store_rax_off(code, cc, vreg_off(d))
+            last_vreg = d
+        } else if op == 34 {
+            x64_load_rax_off(code, cc, vreg_off(a))
+            x64_load_rcx_off(code, cc, vreg_off(b))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 211); emit_u8(code, cc, 224) // shl rax, cl
+            x64_store_rax_off(code, cc, vreg_off(d))
+            last_vreg = d
+        } else if op == 35 {
+            x64_load_rax_off(code, cc, vreg_off(a))
+            x64_load_rcx_off(code, cc, vreg_off(b))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 211); emit_u8(code, cc, 248) // sar rax, cl
+            x64_store_rax_off(code, cc, vreg_off(d))
+            last_vreg = d
         } else if op == 9 {
             x64_load_rax_off(code, cc, vreg_off(a))
             x64_load_rcx_off(code, cc, vreg_off(b))
