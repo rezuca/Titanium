@@ -200,3 +200,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - Native bitwise & shift IR opcodes (`31=BAND`, `32=BOR`, `33=BXOR`, `34=SHL`, `35=SHR`) via `bit_and`, `bit_or`, `bit_xor`, `bit_shl`, `bit_shr` across IR VM, constant folding, DCE, liveness, and all 6 native backends (x86-64, ARM64, RISC-V 64, Wasm, Mach-O 64, PE32+).
 - Native unary `bit_not(x)` (`36=BNOT`) across IR VM, constant folding, DCE, liveness, and all 6 native backends.
 - `std_bitops.ti`: Hardware-accelerated bitwise helpers (`get`, `set`, `clear`, `toggle`, `is_pow2`, `clear_lowest`, `isolate_lowest`, `mask_low`, `popcnt`) built on IR opcodes `31`–`36`.
+- `std_bitmath.ti`: Hardware-accelerated 32-bit rotates, parity, next-pow2, floor-log2, 8-bit reverse, 16-bit byte-swap, Morton interleave, and Hamming distance.
+- `std_mask64.ti`: Hardware-accelerated bitfield range masks, extract/insert, and `u16`/`u32` lane packing/unpacking.
+- `std_fnv.ti`: Hardware-accelerated FNV-1a 32-bit step, Murmur3-style 32/64-bit integer mixers, avalanche, and hash combine.

@@ -1,0 +1,89 @@
+// std_bitmath.ti — Hardware-accelerated bitwise math, rotates, byte-swap, and Hamming helpers (uses IR opcodes 31..36)
+
+fn bm_rotl32(x: int, r: int) -> int {
+    let v = bit_and(x, 4294967295)
+    let k = bit_and(r, 31)
+    if k == 0 { return v }
+    let left = bit_and(bit_shl(v, k), 4294967295)
+    let right = bit_shr(v, 32 - k)
+    return bit_or(left, right)
+}
+
+fn bm_rotr32(x: int, r: int) -> int {
+    let v = bit_and(x, 4294967295)
+    let k = bit_and(r, 31)
+    if k == 0 { return v }
+    let right = bit_shr(v, k)
+    let left = bit_and(bit_shl(v, 32 - k), 4294967295)
+    return bit_or(left, right)
+}
+
+fn bm_parity(x: int) -> int {
+    let mut v = x
+    let mut p = 0
+    while v > 0 {
+        p = bit_xor(p, bit_and(v, 1))
+        v = bit_shr(v, 1)
+    }
+    return p
+}
+
+fn bm_next_pow2(x: int) -> int {
+    if x <= 1 { return 1 }
+    let mut p = 1
+    while p < x {
+        p = bit_shl(p, 1)
+    }
+    return p
+}
+
+fn bm_log2_floor(x: int) -> int {
+    if x <= 1 { return 0 }
+    let mut v = x
+    let mut r = 0
+    while v > 1 {
+        v = bit_shr(v, 1)
+        r = r + 1
+    }
+    return r
+}
+
+fn bm_bit_reverse8(x: int) -> int {
+    let v = bit_and(x, 255)
+    let mut res = 0
+    let mut i = 0
+    while i < 8 {
+        res = bit_or(bit_shl(res, 1), bit_and(bit_shr(v, i), 1))
+        i = i + 1
+    }
+    return res
+}
+
+fn bm_swap_bytes16(x: int) -> int {
+    let lo = bit_and(x, 255)
+    let hi = bit_and(bit_shr(x, 8), 255)
+    return bit_or(bit_shl(lo, 8), hi)
+}
+
+fn bm_interleave8(a: int, b: int) -> int {
+    let mut res = 0
+    let mut i = 0
+    while i < 8 {
+        let ba = bit_and(bit_shr(a, i), 1)
+        let bb = bit_and(bit_shr(b, i), 1)
+        res = bit_or(res, bit_shl(ba, i * 2))
+        res = bit_or(res, bit_shl(bb, i * 2 + 1))
+        i = i + 1
+    }
+    return res
+}
+
+fn bm_hamming(a: int, b: int) -> int {
+    let mut d = bit_xor(a, b)
+    let mut c = 0
+    while d > 0 {
+        d = bit_and(d, d - 1)
+        c = c + 1
+    }
+    return c
+}

@@ -1,0 +1,47 @@
+// std_mask64.ti — Hardware-accelerated bitfield extraction, insertion, and lane packing (uses IR opcodes 31..36)
+
+fn m64_mask_range(offset: int, width: int) -> int {
+    if width <= 0 or offset < 0 or offset >= 62 { return 0 }
+    let mut w = width
+    if offset + w > 62 { w = 62 - offset }
+    let m = bit_shl(1, w) - 1
+    return bit_shl(m, offset)
+}
+
+fn m64_extract(val: int, offset: int, width: int) -> int {
+    if width <= 0 or offset < 0 { return 0 }
+    let mask = bit_shl(1, width) - 1
+    return bit_and(bit_shr(val, offset), mask)
+}
+
+fn m64_insert(dst: int, field: int, offset: int, width: int) -> int {
+    if width <= 0 or offset < 0 { return dst }
+    let raw_mask = bit_shl(1, width) - 1
+    let cleared = bit_and(dst, bit_not(bit_shl(raw_mask, offset)))
+    let shifted = bit_shl(bit_and(field, raw_mask), offset)
+    return bit_or(cleared, shifted)
+}
+
+fn m64_pack_u16(hi: int, lo: int) -> int {
+    return bit_or(bit_shl(bit_and(hi, 65535), 16), bit_and(lo, 65535))
+}
+
+fn m64_lo_u16(x: int) -> int {
+    return bit_and(x, 65535)
+}
+
+fn m64_hi_u16(x: int) -> int {
+    return bit_and(bit_shr(x, 16), 65535)
+}
+
+fn m64_pack_u32(hi: int, lo: int) -> int {
+    return bit_or(bit_shl(bit_and(hi, 2147483647), 32), bit_and(lo, 4294967295))
+}
+
+fn m64_lo_u32(x: int) -> int {
+    return bit_and(x, 4294967295)
+}
+
+fn m64_hi_u32(x: int) -> int {
+    return bit_and(bit_shr(x, 32), 2147483647)
+}

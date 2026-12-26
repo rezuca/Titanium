@@ -2358,4 +2358,41 @@ if ! printf '%s\n' "$s43_flat" | grep -q -- "-1 -43 1 0 10 8 11 1 0 8 4 255 8"; 
 fi
 echo "  PASS (native BNOT + std_bitops)"
 
+# Smoke test for std_bitmath.ti, std_mask64.ti, std_fnv.ti
+cat std_bitmath.ti std_mask64.ti std_fnv.ti > "$T/ti_step44_suite.ti"
+cat >> "$T/ti_step44_suite.ti" << 'TISRC'
+print(bm_rotl32(1, 4))
+print(bm_rotr32(16, 4))
+print(bm_parity(7))
+print(bm_next_pow2(19))
+print(bm_log2_floor(33))
+print(bm_bit_reverse8(1))
+print(bm_swap_bytes16(4660))
+print(bm_interleave8(5, 2))
+print(bm_hamming(15, 3))
+print(m64_mask_range(4, 4))
+print(m64_extract(240, 4, 4))
+print(m64_insert(255, 5, 4, 4))
+print(m64_lo_u16(m64_pack_u16(18, 52)))
+print(m64_hi_u16(m64_pack_u16(18, 52)))
+print(fnv_step32(fnv_offset32(), 65))
+print(fnv_mix_u32(12345))
+print(fnv_combine(1, 2))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step44_suite.ti" -o "$T/ti_step44_suite_elf"
+set +e
+s44_out="$("$T/ti_step44_suite_elf")"
+s44_rc=$?
+set -e
+if [ "$s44_rc" -ne 0 ]; then
+    echo "FAIL: ti_step44_suite_elf exited $s44_rc (stdout: '$s44_out')"
+    exit 1
+fi
+s44_flat="$(printf '%s\n' "$s44_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s44_flat" | grep -q -- "16 1 1 32 5 128 13330 25 2 240 15 95 52 18 3289118412 1011272156 2654435834"; then
+    echo "FAIL: ti_step44_suite_elf mismatch (expected '16 1 1 32 5 128 13330 25 2 240 15 95 52 18 3289118412 1011272156 2654435834', got '$s44_flat')"
+    exit 1
+fi
+echo "  PASS (std_bitmath, std_mask64, std_fnv)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

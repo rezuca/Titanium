@@ -1,0 +1,42 @@
+// std_fnv.ti — Hardware-accelerated FNV-1a 32-bit hashing and integer mixing (uses IR opcodes 31..36)
+
+fn fnv_offset32() -> int {
+    return 2166136261
+}
+
+fn fnv_prime32() -> int {
+    return 16777619
+}
+
+fn fnv_step32(h: int, byte_val: int) -> int {
+    let x = bit_xor(bit_and(h, 4294967295), bit_and(byte_val, 255))
+    return bit_and(x * 16777619, 4294967295)
+}
+
+fn fnv_mix_u32(x: int) -> int {
+    let mut h = bit_and(x, 4294967295)
+    h = bit_and(bit_xor(h, bit_shr(h, 16)) * 2246822507, 4294967295)
+    h = bit_and(bit_xor(h, bit_shr(h, 13)) * 3266489909, 4294967295)
+    h = bit_xor(h, bit_shr(h, 16))
+    return bit_and(h, 4294967295)
+}
+
+fn fnv_avalanche32(x: int) -> int {
+    let mut h = bit_and(x, 4294967295)
+    h = bit_xor(h, bit_shr(h, 16))
+    h = bit_and(h * 1244051949, 4294967295)
+    h = bit_xor(h, bit_shr(h, 15))
+    return bit_and(h, 4294967295)
+}
+
+fn fnv_combine(a: int, b: int) -> int {
+    let ha = bit_and(a, 4294967295)
+    let hb = bit_and(b, 4294967295)
+    return bit_and(bit_xor(ha, hb + 2654435769 + bit_shl(ha, 6) + bit_shr(ha, 2)), 4294967295)
+}
+
+fn fnv_mix_u64(x: int) -> int {
+    let lo = fnv_mix_u32(bit_and(x, 4294967295))
+    let hi = fnv_mix_u32(bit_and(bit_shr(x, 32), 2147483647))
+    return fnv_combine(lo, hi)
+}
