@@ -1,0 +1,42 @@
+// std_pcg32.ti — Hardware-accelerated 32-bit PCG-style XSH-RR PRNG helpers (IR opcodes 31..36)
+
+fn pcg32_rotr32(x: int, r: int) -> int {
+    let v = bit_and(x, 4294967295)
+    let rot = bit_and(r, 31)
+    if rot == 0 { return v }
+    let lo = bit_shr(v, rot)
+    let hi = bit_shl(v, 32 - rot)
+    return bit_and(bit_or(lo, hi), 4294967295)
+}
+
+fn pcg32_step(state: int, inc: int) -> int {
+    let s = bit_and(state, 4294967295)
+    let c = bit_or(bit_and(inc, 4294967295), 1)
+    return bit_and(s * 1664525 + c, 4294967295)
+}
+
+fn pcg32_output(state: int) -> int {
+    let s = bit_and(state, 4294967295)
+    let xs = bit_and(bit_xor(bit_shr(s, 7), s), 4294967295)
+    let mixed = bit_and(bit_shr(bit_and(xs * 668265263, 4294967295), 11), 4294967295)
+    let rot = bit_and(bit_shr(s, 27), 31)
+    return pcg32_rotr32(bit_xor(xs, mixed), rot)
+}
+
+fn pcg32_mix_seed(seed: int) -> int {
+    let s1 = pcg32_step(seed, 1013904223)
+    return pcg32_step(s1, 1013904223)
+}
+
+fn pcg32_next_byte(state: int) -> int {
+    return bit_and(bit_shr(pcg32_output(state), 24), 255)
+}
+
+fn pcg32_next_bool(state: int) -> int {
+    return bit_and(pcg32_output(state), 1)
+}
+
+fn pcg32_bounded(state: int, bound: int) -> int {
+    if bound <= 0 { return 0 }
+    return pcg32_output(state) % bound
+}

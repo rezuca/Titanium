@@ -2621,4 +2621,38 @@ if ! printf '%s\n' "$s50_flat" | grep -q -- "1 13 1 2 16 2379793861 305419896 65
 fi
 echo "  PASS (std_hilbert, std_feistel, std_lfsr)"
 
+# Smoke test for std_gf256.ti, std_rgb565.ti, std_pcg32.ti
+cat std_gf256.ti std_rgb565.ti std_pcg32.ti > "$T/ti_step51_suite.ti"
+cat >> "$T/ti_step51_suite.ti" << 'TISRC'
+print(gf256_poly())
+print(gf256_mul(87, 131))
+print(gf256_mul(83, gf256_inv(83)))
+print(gf256_inv(83))
+let px = rgb565_pack(255, 128, 64)
+print(px)
+print(rgb565_luma(px))
+print(rgb565_blend50(rgb565_pack(255, 0, 0), rgb565_pack(0, 0, 255)))
+print(rgb565_invert(px))
+let ps = pcg32_mix_seed(42)
+print(ps)
+print(pcg32_output(ps))
+print(pcg32_next_byte(ps))
+print(pcg32_bounded(ps, 100))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step51_suite.ti" -o "$T/ti_step51_suite_elf"
+set +e
+s51_out="$("$T/ti_step51_suite_elf")"
+s51_rc=$?
+set -e
+if [ "$s51_rc" -ne 0 ]; then
+    echo "FAIL: ti_step51_suite_elf exited $s51_rc (stdout: '$s51_out')"
+    exit 1
+fi
+s51_flat="$(printf '%s\n' "$s51_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s51_flat" | grep -q -- "283 193 1 202 64520 160 30735 1015 378494188 3316609028 197 28"; then
+    echo "FAIL: ti_step51_suite_elf mismatch (expected '283 193 1 202 64520 160 30735 1015 378494188 3316609028 197 28', got '$s51_flat')"
+    exit 1
+fi
+echo "  PASS (std_gf256, std_rgb565, std_pcg32)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

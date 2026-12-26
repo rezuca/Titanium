@@ -1,0 +1,45 @@
+// std_rgb565.ti — Hardware-accelerated 16-bit RGB565 pixel packing and blending (IR opcodes 31..36)
+
+fn rgb565_pack(r: int, g: int, b: int) -> int {
+    let r5 = bit_and(bit_shr(bit_and(r, 255), 3), 31)
+    let g6 = bit_and(bit_shr(bit_and(g, 255), 2), 63)
+    let b5 = bit_and(bit_shr(bit_and(b, 255), 3), 31)
+    return bit_or(bit_or(bit_shl(r5, 11), bit_shl(g6, 5)), b5)
+}
+
+fn rgb565_r(px: int) -> int {
+    let r5 = bit_and(bit_shr(bit_and(px, 65535), 11), 31)
+    return bit_or(bit_shl(r5, 3), bit_shr(r5, 2))
+}
+
+fn rgb565_g(px: int) -> int {
+    let g6 = bit_and(bit_shr(bit_and(px, 65535), 5), 63)
+    return bit_or(bit_shl(g6, 2), bit_shr(g6, 4))
+}
+
+fn rgb565_b(px: int) -> int {
+    let b5 = bit_and(px, 31)
+    return bit_or(bit_shl(b5, 3), bit_shr(b5, 2))
+}
+
+fn rgb565_luma(px: int) -> int {
+    let r = rgb565_r(px)
+    let g = rgb565_g(px)
+    let b = rgb565_b(px)
+    return bit_and(bit_shr(r * 77 + g * 150 + b * 29, 8), 255)
+}
+
+fn rgb565_to_gray(px: int) -> int {
+    let y = rgb565_luma(px)
+    return rgb565_pack(y, y, y)
+}
+
+fn rgb565_blend50(a: int, b: int) -> int {
+    let aa = bit_and(a, 63454)
+    let bb = bit_and(b, 63454)
+    return bit_and(bit_shr(aa, 1) + bit_shr(bb, 1), 65535)
+}
+
+fn rgb565_invert(px: int) -> int {
+    return bit_and(bit_not(px), 65535)
+}

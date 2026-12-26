@@ -221,3 +221,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_hilbert.ti`: Hardware-accelerated 2D Hilbert space-filling curve (`xy2d`, `d2xy`, distance estimate, grid helpers).
 - `std_feistel.ti`: Hardware-accelerated invertible 4-round 32-bit balanced Feistel block permutation (encrypt/decrypt/key schedule).
 - `std_lfsr.ti`: Hardware-accelerated 16-bit and 32-bit Galois LFSR stream generators.
+- `std_gf256.ti`: Hardware-accelerated GF(2^8) Galois Field arithmetic (AES irreducible polynomial 0x11B).
+- `std_rgb565.ti`: Hardware-accelerated 16-bit RGB565 pixel packing, channel extraction, luma, blend, and invert helpers.
+- `std_pcg32.ti`: Hardware-accelerated 32-bit PCG-style XSH-RR pseudorandom generator helpers.
