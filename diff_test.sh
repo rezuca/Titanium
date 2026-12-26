@@ -2655,4 +2655,38 @@ if ! printf '%s\n' "$s51_flat" | grep -q -- "283 193 1 202 64520 160 30735 1015 
 fi
 echo "  PASS (std_gf256, std_rgb565, std_pcg32)"
 
+# Smoke test for std_cobs.ti, std_murmur3.ti, std_aes_byte.ti
+cat std_cobs.ti std_murmur3.ti std_aes_byte.ti > "$T/ti_step52_suite.ti"
+cat >> "$T/ti_step52_suite.ti" << 'TISRC'
+print(cobs_max_overhead(254))
+print(cobs_max_encoded_len(254))
+let fr = cobs_pack4_encode(17, 0, 34, 0)
+print(fr)
+print(cobs_pack4_byte(fr, 2))
+print(cobs_pack4_has_zero(fr))
+print(mm3_fmix32(1))
+print(mm3_hash_u32(305419896, 42))
+print(mm3_hash_pair(1, 2, 0))
+print(aesb_sbox(0))
+print(aesb_sbox(83))
+print(aesb_inv_sbox(237))
+print(aesb_rcon(9))
+print(aesb_rcon(10))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step52_suite.ti" -o "$T/ti_step52_suite_elf"
+set +e
+s52_out="$("$T/ti_step52_suite_elf")"
+s52_rc=$?
+set -e
+if [ "$s52_rc" -ne 0 ]; then
+    echo "FAIL: ti_step52_suite_elf exited $s52_rc (stdout: '$s52_out')"
+    exit 1
+fi
+s52_flat="$(printf '%s\n' "$s52_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s52_flat" | grep -q -- "2 256 4865528066 2 0 1364076727 2573797136 3278122630 99 237 83 27 54"; then
+    echo "FAIL: ti_step52_suite_elf mismatch (expected '2 256 4865528066 2 0 1364076727 2573797136 3278122630 99 237 83 27 54', got '$s52_flat')"
+    exit 1
+fi
+echo "  PASS (std_cobs, std_murmur3, std_aes_byte)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

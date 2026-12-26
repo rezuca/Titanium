@@ -1,0 +1,76 @@
+// std_aes_byte.ti — Tableless hardware-bitwise AES byte primitives (S-Box, inverse S-Box, Rcon, xtime)
+
+fn aesb_rotl8(x: int, r: int) -> int {
+    let v = bit_and(x, 255)
+    let rot = bit_and(r, 7)
+    if rot == 0 { return v }
+    return bit_and(bit_or(bit_shl(v, rot), bit_shr(v, 8 - rot)), 255)
+}
+
+fn aesb_xtime(a: int) -> int {
+    let x = bit_and(a, 255)
+    let mut r = bit_shl(x, 1)
+    if bit_and(x, 128) != 0 {
+        r = bit_xor(r, 283)
+    }
+    return bit_and(r, 255)
+}
+
+fn aesb_gf_mul(a: int, b: int) -> int {
+    let mut aa = bit_and(a, 255)
+    let mut bb = bit_and(b, 255)
+    let mut p = 0
+    let mut i = 0
+    while i < 8 {
+        if bit_and(bb, 1) != 0 {
+            p = bit_xor(p, aa)
+        }
+        aa = aesb_xtime(aa)
+        bb = bit_shr(bb, 1)
+        i = i + 1
+    }
+    return bit_and(p, 255)
+}
+
+fn aesb_gf_inv(a: int) -> int {
+    let x = bit_and(a, 255)
+    if x == 0 { return 0 }
+    let mut base = x
+    let mut e = 254
+    let mut res = 1
+    while e > 0 {
+        if bit_and(e, 1) != 0 {
+            res = aesb_gf_mul(res, base)
+        }
+        base = aesb_gf_mul(base, base)
+        e = bit_shr(e, 1)
+    }
+    return res
+}
+
+fn aesb_affine(b: int) -> int {
+    let x = bit_and(b, 255)
+    let y = bit_xor(bit_xor(x, aesb_rotl8(x, 1)), bit_xor(aesb_rotl8(x, 2), bit_xor(aesb_rotl8(x, 3), aesb_rotl8(x, 4))))
+    return bit_and(bit_xor(y, 99), 255)
+}
+
+fn aesb_sbox(b: int) -> int {
+    return aesb_affine(aesb_gf_inv(b))
+}
+
+fn aesb_inv_sbox(b: int) -> int {
+    let x = bit_and(b, 255)
+    let y = bit_xor(bit_xor(aesb_rotl8(x, 1), aesb_rotl8(x, 3)), bit_xor(aesb_rotl8(x, 6), 5))
+    return aesb_gf_inv(bit_and(y, 255))
+}
+
+fn aesb_rcon(round: int) -> int {
+    if round <= 0 { return 0 }
+    let mut rc = 1
+    let mut i = 1
+    while i < round {
+        rc = aesb_xtime(rc)
+        i = i + 1
+    }
+    return rc
+}

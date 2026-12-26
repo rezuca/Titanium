@@ -1,0 +1,90 @@
+// std_cobs.ti — Hardware-accelerated Consistent Overhead Byte Stuffing (COBS) helpers (IR opcodes 31..36)
+
+fn cobs_max_overhead(len: int) -> int {
+    if len <= 0 { return 1 }
+    return (len / 254) + 1
+}
+
+fn cobs_max_encoded_len(len: int) -> int {
+    if len < 0 { return 0 }
+    return len + cobs_max_overhead(len)
+}
+
+fn cobs_block_code(dist: int) -> int {
+    if dist < 0 { return 1 }
+    if dist > 254 { return 255 }
+    return dist + 1
+}
+
+fn cobs_is_delimiter(byte_val: int) -> int {
+    if bit_and(byte_val, 255) == 0 { return 1 }
+    return 0
+}
+
+fn cobs_pack4_encode(b0: int, b1: int, b2: int, b3: int) -> int {
+    let x0 = bit_and(b0, 255)
+    let x1 = bit_and(b1, 255)
+    let x2 = bit_and(b2, 255)
+    let x3 = bit_and(b3, 255)
+    let mut o0 = 0
+    let mut o1 = x0
+    let mut o2 = x1
+    let mut o3 = x2
+    let mut o4 = x3
+    let mut code_pos = 0
+    let mut code_val = 1
+    if x0 == 0 {
+        o0 = code_val
+        code_pos = 1
+        code_val = 1
+    } else {
+        code_val = code_val + 1
+    }
+    if x1 == 0 {
+        if code_pos == 0 { o0 = code_val } else { o1 = code_val }
+        code_pos = 2
+        code_val = 1
+    } else {
+        code_val = code_val + 1
+    }
+    if x2 == 0 {
+        if code_pos == 0 { o0 = code_val }
+        if code_pos == 1 { o1 = code_val }
+        if code_pos == 2 { o2 = code_val }
+        code_pos = 3
+        code_val = 1
+    } else {
+        code_val = code_val + 1
+    }
+    if x3 == 0 {
+        if code_pos == 0 { o0 = code_val }
+        if code_pos == 1 { o1 = code_val }
+        if code_pos == 2 { o2 = code_val }
+        if code_pos == 3 { o3 = code_val }
+        code_pos = 4
+        code_val = 1
+    } else {
+        code_val = code_val + 1
+    }
+    if code_pos == 0 { o0 = code_val }
+    if code_pos == 1 { o1 = code_val }
+    if code_pos == 2 { o2 = code_val }
+    if code_pos == 3 { o3 = code_val }
+    if code_pos == 4 { o4 = code_val }
+    return bit_or(bit_or(o0, bit_shl(o1, 8)), bit_or(bit_shl(o2, 16), bit_or(bit_shl(o3, 24), bit_shl(o4, 32))))
+}
+
+fn cobs_pack4_byte(frame: int, idx: int) -> int {
+    if idx < 0 { return 0 }
+    if idx > 4 { return 0 }
+    return bit_and(bit_shr(frame, idx * 8), 255)
+}
+
+fn cobs_pack4_has_zero(frame: int) -> int {
+    let mut i = 0
+    while i < 5 {
+        if cobs_pack4_byte(frame, i) == 0 { return 1 }
+        i = i + 1
+    }
+    return 0
+}

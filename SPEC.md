@@ -224,3 +224,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_gf256.ti`: Hardware-accelerated GF(2^8) Galois Field arithmetic (AES irreducible polynomial 0x11B).
 - `std_rgb565.ti`: Hardware-accelerated 16-bit RGB565 pixel packing, channel extraction, luma, blend, and invert helpers.
 - `std_pcg32.ti`: Hardware-accelerated 32-bit PCG-style XSH-RR pseudorandom generator helpers.
+- `std_cobs.ti`: Hardware-accelerated Consistent Overhead Byte Stuffing (COBS) sizing and 4-byte packed-frame helpers.
+- `std_murmur3.ti`: Exact 32-bit MurmurHash3 integer hashing using signed-64-safe 16-bit split multiplication.
+- `std_aes_byte.ti`: Tableless hardware-bitwise AES byte primitives (S-Box, inverse S-Box, Rcon, xtime).
