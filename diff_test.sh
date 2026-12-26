@@ -2395,4 +2395,44 @@ if ! printf '%s\n' "$s44_flat" | grep -q -- "16 1 1 32 5 128 13330 25 2 240 15 9
 fi
 echo "  PASS (std_bitmath, std_mask64, std_fnv)"
 
+# Smoke test for std_crc32.ti, std_base32.ti, std_zigzag.ti
+cat std_crc32.ti std_base32.ti std_zigzag.ti > "$T/ti_step45_suite.ti"
+cat >> "$T/ti_step45_suite.ti" << 'TISRC'
+print(crc32_finalize(crc32_step_byte(crc32_init(), 65)))
+print(crc32_verify(crc32_finalize(crc32_step_byte(crc32_init(), 65)), 3554254475))
+print(b32_encoded_len(1))
+print(b32_pad_len(1))
+print(b32_encode_val(0))
+print(b32_encode_val(26))
+print(b32_decode_char(50))
+print(b32_is_valid_char(90))
+print(b32_extract_5(b32_pack_byte(255, 0), 3))
+print(zz_encode(0))
+print(zz_encode(-1))
+print(zz_encode(1))
+print(zz_encode(-2))
+print(zz_decode(4))
+print(zz_decode(3))
+print(zz_varint_len_u64(300))
+print(zz_byte_is_cont(170))
+print(zz_byte_payload(170))
+print(zz_make_cont(42))
+print(zz_pack2(5, 3))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step45_suite.ti" -o "$T/ti_step45_suite_elf"
+set +e
+s45_out="$("$T/ti_step45_suite_elf")"
+s45_rc=$?
+set -e
+if [ "$s45_rc" -ne 0 ]; then
+    echo "FAIL: ti_step45_suite_elf exited $s45_rc (stdout: '$s45_out')"
+    exit 1
+fi
+s45_flat="$(printf '%s\n' "$s45_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s45_flat" | grep -q -- "3554254475 1 8 6 65 50 26 1 0 0 1 2 3 2 -2 2 1 42 170 389"; then
+    echo "FAIL: ti_step45_suite_elf mismatch (expected '3554254475 1 8 6 65 50 26 1 0 0 1 2 3 2 -2 2 1 42 170 389', got '$s45_flat')"
+    exit 1
+fi
+echo "  PASS (std_crc32, std_base32, std_zigzag)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

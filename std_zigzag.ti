@@ -1,0 +1,46 @@
+// std_zigzag.ti — Hardware-accelerated ZigZag signed encoding and LEB128 7-bit chunk helpers (uses IR opcodes 31..36)
+
+fn zz_encode(n: int) -> int {
+    if n >= 0 { return bit_shl(n, 1) }
+    return bit_xor(bit_shl(0 - n, 1) - 1, 0)
+}
+
+fn zz_decode(u: int) -> int {
+    if bit_and(u, 1) == 0 { return bit_shr(u, 1) }
+    return 0 - (bit_shr(u, 1) + 1)
+}
+
+fn zz_varint_len_u64(u: int) -> int {
+    let mut v = u
+    let mut len = 1
+    while v >= 128 {
+        v = bit_shr(v, 7)
+        len = len + 1
+    }
+    return len
+}
+
+fn zz_byte_is_cont(b: int) -> int {
+    if bit_and(b, 128) != 0 { return 1 }
+    return 0
+}
+
+fn zz_byte_payload(b: int) -> int {
+    return bit_and(b, 127)
+}
+
+fn zz_make_cont(payload: int) -> int {
+    return bit_or(bit_and(payload, 127), 128)
+}
+
+fn zz_make_last(payload: int) -> int {
+    return bit_and(payload, 127)
+}
+
+fn zz_pack2(lo7: int, hi7: int) -> int {
+    return bit_or(bit_and(lo7, 127), bit_shl(bit_and(hi7, 127), 7))
+}
+
+fn zz_unpack2(b0: int, b1: int) -> int {
+    return bit_or(bit_and(b0, 127), bit_shl(bit_and(b1, 127), 7))
+}

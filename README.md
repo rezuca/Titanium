@@ -232,3 +232,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_bitmath.ti`: Hardware-accelerated 32-bit rotates, parity, next-pow2, floor-log2, 8-bit reverse, 16-bit byte-swap, Morton interleave, and Hamming distance.
 - `std_mask64.ti`: Hardware-accelerated bitfield range masks, extract/insert, and `u16`/`u32` lane packing/unpacking.
 - `std_fnv.ti`: Hardware-accelerated FNV-1a 32-bit step, Murmur3-style 32/64-bit integer mixers, avalanche, and hash combine.
+- `std_crc32.ti`: Hardware-accelerated IEEE 802.3 CRC-32 (`0xEDB88320`) byte/u32 LE/BE stepping, finalize, and verify helpers.
+- `std_base32.ti`: Hardware-accelerated RFC 4648 Base32 alphabet encode/decode, padding/length math, and 5-bit packing helpers.
+- `std_zigzag.ti`: Hardware-accelerated ZigZag signed integer coding and LEB128 7-bit continuation/packing helpers.

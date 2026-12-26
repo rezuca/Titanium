@@ -1,0 +1,50 @@
+// std_crc32.ti — Hardware-accelerated IEEE 802.3 CRC-32 helpers (uses IR opcodes 31..36, zero libc)
+
+fn crc32_init() -> int {
+    return 4294967295
+}
+
+fn crc32_poly() -> int {
+    return 3988292384
+}
+
+fn crc32_step_byte(crc: int, byte_val: int) -> int {
+    let mut c = bit_xor(bit_and(crc, 4294967295), bit_and(byte_val, 255))
+    let mut i = 0
+    while i < 8 {
+        if bit_and(c, 1) == 1 {
+            c = bit_xor(bit_shr(c, 1), 3988292384)
+        } else {
+            c = bit_shr(c, 1)
+        }
+        i = i + 1
+    }
+    return bit_and(c, 4294967295)
+}
+
+fn crc32_finalize(crc: int) -> int {
+    return bit_and(bit_xor(bit_and(crc, 4294967295), 4294967295), 4294967295)
+}
+
+fn crc32_u32_le(crc: int, val: int) -> int {
+    let mut c = crc
+    c = crc32_step_byte(c, bit_and(val, 255))
+    c = crc32_step_byte(c, bit_and(bit_shr(val, 8), 255))
+    c = crc32_step_byte(c, bit_and(bit_shr(val, 16), 255))
+    c = crc32_step_byte(c, bit_and(bit_shr(val, 24), 255))
+    return c
+}
+
+fn crc32_u32_be(crc: int, val: int) -> int {
+    let mut c = crc
+    c = crc32_step_byte(c, bit_and(bit_shr(val, 24), 255))
+    c = crc32_step_byte(c, bit_and(bit_shr(val, 16), 255))
+    c = crc32_step_byte(c, bit_and(bit_shr(val, 8), 255))
+    c = crc32_step_byte(c, bit_and(val, 255))
+    return c
+}
+
+fn crc32_verify(computed: int, expected: int) -> int {
+    if bit_and(computed, 4294967295) == bit_and(expected, 4294967295) { return 1 }
+    return 0
+}
