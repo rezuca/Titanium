@@ -1,0 +1,55 @@
+// std_crc8.ti — Hardware-accelerated CRC-8 (SMBus 0x07) and Dallas/Maxim 1-Wire (reflected 0x8C)
+
+fn crc8_poly_smbus() -> int {
+    return 7
+}
+
+fn crc8_poly_maxim_ref() -> int {
+    return 140
+}
+
+fn crc8_smbus_update(crc: int, byte_val: int) -> int {
+    let mut c = bit_and(bit_xor(crc, byte_val), 255)
+    let mut i = 0
+    while i < 8 {
+        if bit_and(c, 128) != 0 {
+            c = bit_and(bit_xor(bit_shl(c, 1), 7), 255)
+        } else {
+            c = bit_and(bit_shl(c, 1), 255)
+        }
+        i = i + 1
+    }
+    return c
+}
+
+fn crc8_smbus_u32(val: int) -> int {
+    let mut c = 0
+    c = crc8_smbus_update(c, bit_and(bit_shr(val, 24), 255))
+    c = crc8_smbus_update(c, bit_and(bit_shr(val, 16), 255))
+    c = crc8_smbus_update(c, bit_and(bit_shr(val, 8), 255))
+    c = crc8_smbus_update(c, bit_and(val, 255))
+    return c
+}
+
+fn crc8_maxim_update(crc: int, byte_val: int) -> int {
+    let mut c = bit_and(bit_xor(crc, byte_val), 255)
+    let mut i = 0
+    while i < 8 {
+        if bit_and(c, 1) != 0 {
+            c = bit_xor(bit_shr(c, 1), 140)
+        } else {
+            c = bit_shr(c, 1)
+        }
+        i = i + 1
+    }
+    return bit_and(c, 255)
+}
+
+fn crc8_maxim_u32(val: int) -> int {
+    let mut c = 0
+    c = crc8_maxim_update(c, bit_and(val, 255))
+    c = crc8_maxim_update(c, bit_and(bit_shr(val, 8), 255))
+    c = crc8_maxim_update(c, bit_and(bit_shr(val, 16), 255))
+    c = crc8_maxim_update(c, bit_and(bit_shr(val, 24), 255))
+    return c
+}

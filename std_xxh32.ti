@@ -1,0 +1,53 @@
+// std_xxh32.ti — Exact 32-bit xxHash (XXH32) using signed-64-safe 16-bit split multiplication
+
+fn xxh32_mul32(a: int, b: int) -> int {
+    let x = bit_and(a, 4294967295)
+    let y = bit_and(b, 4294967295)
+    let xlo = bit_and(x, 65535)
+    let xhi = bit_shr(x, 16)
+    let ylo = bit_and(y, 65535)
+    let yhi = bit_shr(y, 16)
+    let lo = xlo * ylo
+    let mid = bit_and(xlo * yhi + xhi * ylo, 65535)
+    return bit_and(lo + bit_shl(mid, 16), 4294967295)
+}
+
+fn xxh32_rotl32(x: int, r: int) -> int {
+    let v = bit_and(x, 4294967295)
+    let rot = bit_and(r, 31)
+    if rot == 0 { return v }
+    return bit_and(bit_or(bit_shl(v, rot), bit_shr(v, 32 - rot)), 4294967295)
+}
+
+fn xxh32_avalanche(h: int) -> int {
+    let mut x = bit_and(h, 4294967295)
+    x = bit_xor(x, bit_shr(x, 15))
+    x = xxh32_mul32(x, 2246822519)
+    x = bit_xor(x, bit_shr(x, 13))
+    x = xxh32_mul32(x, 3266489917)
+    x = bit_xor(x, bit_shr(x, 16))
+    return bit_and(x, 4294967295)
+}
+
+fn xxh32_consume_u32(h: int, word: int) -> int {
+    let mut acc = bit_and(h + xxh32_mul32(word, 3266489917), 4294967295)
+    acc = xxh32_mul32(xxh32_rotl32(acc, 17), 668265263)
+    return acc
+}
+
+fn xxh32_hash_empty(seed: int) -> int {
+    return xxh32_avalanche(bit_and(seed + 374761393, 4294967295))
+}
+
+fn xxh32_hash_u32(word: int, seed: int) -> int {
+    let mut h = bit_and(seed + 374761393 + 4, 4294967295)
+    h = xxh32_consume_u32(h, word)
+    return xxh32_avalanche(h)
+}
+
+fn xxh32_hash_pair(w0: int, w1: int, seed: int) -> int {
+    let mut h = bit_and(seed + 374761393 + 8, 4294967295)
+    h = xxh32_consume_u32(h, w0)
+    h = xxh32_consume_u32(h, w1)
+    return xxh32_avalanche(h)
+}

@@ -2689,4 +2689,34 @@ if ! printf '%s\n' "$s52_flat" | grep -q -- "2 256 4865528066 2 0 1364076727 257
 fi
 echo "  PASS (std_cobs, std_murmur3, std_aes_byte)"
 
+# Smoke test for std_crc8.ti, std_xxh32.ti, std_slip.ti
+cat std_crc8.ti std_xxh32.ti std_slip.ti > "$T/ti_step53_suite.ti"
+cat >> "$T/ti_step53_suite.ti" << 'TISRC'
+print(crc8_poly_smbus())
+print(crc8_smbus_u32(305419896))
+print(crc8_maxim_u32(305419896))
+print(xxh32_hash_empty(0))
+print(xxh32_hash_u32(305419896, 0))
+print(xxh32_hash_pair(1, 2, 42))
+print(slip_max_encoded_len(10))
+print(slip_encode_byte_pack(192))
+print(slip_encode_byte_pack(219))
+print(slip_unescape_byte(220))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step53_suite.ti" -o "$T/ti_step53_suite_elf"
+set +e
+s53_out="$("$T/ti_step53_suite_elf")"
+s53_rc=$?
+set -e
+if [ "$s53_rc" -ne 0 ]; then
+    echo "FAIL: ti_step53_suite_elf exited $s53_rc (stdout: '$s53_out')"
+    exit 1
+fi
+s53_flat="$(printf '%s\n' "$s53_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s53_flat" | grep -q -- "7 28 41 46947589 4035584688 686774911 22 56539 56795 192"; then
+    echo "FAIL: ti_step53_suite_elf mismatch (expected '7 28 41 46947589 4035584688 686774911 22 56539 56795 192', got '$s53_flat')"
+    exit 1
+fi
+echo "  PASS (std_crc8, std_xxh32, std_slip)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

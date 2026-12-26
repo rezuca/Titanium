@@ -256,3 +256,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_cobs.ti`: Hardware-accelerated Consistent Overhead Byte Stuffing (COBS) sizing and 4-byte packed-frame helpers.
 - `std_murmur3.ti`: Exact 32-bit MurmurHash3 integer hashing using signed-64-safe 16-bit split multiplication.
 - `std_aes_byte.ti`: Tableless hardware-bitwise AES byte primitives (S-Box, inverse S-Box, Rcon, xtime).
+- `std_crc8.ti`: Hardware-accelerated CRC-8 (SMBus `0x07`) and Dallas/Maxim 1-Wire (reflected `0x8C`) checksums.
+- `std_xxh32.ti`: Exact 32-bit xxHash (XXH32) using signed-64-safe 16-bit split multiplication.
+- `std_slip.ti`: RFC 1055 SLIP byte framing and escape/unescape helpers.

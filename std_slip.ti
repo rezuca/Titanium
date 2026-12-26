@@ -1,0 +1,43 @@
+// std_slip.ti — RFC 1055 SLIP (Serial Line Internet Protocol) byte framing and escape helpers
+
+fn slip_end() -> int {
+    return 192
+}
+
+fn slip_esc() -> int {
+    return 219
+}
+
+fn slip_esc_end() -> int {
+    return 220
+}
+
+fn slip_esc_esc() -> int {
+    return 221
+}
+
+fn slip_max_encoded_len(len: int) -> int {
+    if len <= 0 { return 2 }
+    return (len * 2) + 2
+}
+
+fn slip_encode_byte_len(b: int) -> int {
+    let x = bit_and(b, 255)
+    if x == 192 { return 2 }
+    if x == 219 { return 2 }
+    return 1
+}
+
+fn slip_encode_byte_pack(b: int) -> int {
+    let x = bit_and(b, 255)
+    if x == 192 { return bit_or(219, bit_shl(220, 8)) }
+    if x == 219 { return bit_or(219, bit_shl(221, 8)) }
+    return x
+}
+
+fn slip_unescape_byte(escaped: int) -> int {
+    let x = bit_and(escaped, 255)
+    if x == 220 { return 192 }
+    if x == 221 { return 219 }
+    return x
+}
