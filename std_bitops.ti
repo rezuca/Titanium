@@ -1,0 +1,47 @@
+// std_bitops.ti — Fast hardware-accelerated bitwise helpers built on IR opcodes 31..36 (zero libc)
+
+fn bop_get(x: int, i: int) -> int {
+    return bit_and(bit_shr(x, i), 1)
+}
+
+fn bop_set(x: int, i: int) -> int {
+    return bit_or(x, bit_shl(1, i))
+}
+
+fn bop_clear(x: int, i: int) -> int {
+    return bit_and(x, bit_not(bit_shl(1, i)))
+}
+
+fn bop_toggle(x: int, i: int) -> int {
+    return bit_xor(x, bit_shl(1, i))
+}
+
+fn bop_is_pow2(x: int) -> int {
+    if x <= 0 { return 0 }
+    if bit_and(x, x - 1) == 0 { return 1 }
+    return 0
+}
+
+fn bop_clear_lowest(x: int) -> int {
+    return bit_and(x, x - 1)
+}
+
+fn bop_isolate_lowest(x: int) -> int {
+    return bit_and(x, 0 - x)
+}
+
+fn bop_mask_low(n: int) -> int {
+    if n <= 0 { return 0 }
+    if n >= 62 { return bit_shl(1, 62) - 1 }
+    return bit_shl(1, n) - 1
+}
+
+fn bop_popcnt(x: int) -> int {
+    let mut v = x
+    let mut c = 0
+    while v > 0 {
+        v = bit_and(v, v - 1)
+        c = c + 1
+    }
+    return c
+}

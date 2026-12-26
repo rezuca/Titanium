@@ -377,6 +377,11 @@ fn emit_wasm_func_body(
                 w_local_get(body, bc, reg_base + a); w_local_get(body, bc, reg_base + b)
                 emit_u8(body, bc, 135) // i64.shr_s
                 w_local_set(body, bc, reg_base + d)
+            } else if op == 36 {
+                w_local_get(body, bc, reg_base + a)
+                emit_u8(body, bc, 66); emit_u8(body, bc, 127) // i64.const -1
+                emit_u8(body, bc, 133) // i64.xor
+                w_local_set(body, bc, reg_base + d)
             } else if op == 11 {
                 if a >= 0 and a < 256 and vec_get(reg_is_str, a) == 1 {
                     w_i32_const(body, bc, vec_get(reg_str_off, a))

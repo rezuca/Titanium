@@ -456,6 +456,9 @@ while pass < 2 {
         } else if op == 35 {
             emit_u32(code, cc, 2596284416 + (b % 15) * 65536 + (a % 15) * 32 + (d % 15)) // asrv
             last_reg = d % 15
+        } else if op == 36 {
+            emit_u32(code, cc, 2854224864 + (a % 15) * 65536 + (d % 15)) // orn d, xzr, a (mvn)
+            last_reg = d % 15
         } else if op == 9 {
             // Explicit cbz zero-divisor guard for deterministic DIV-by-zero == 0
             arm_cbz_delta(code, cc, b % 15, 12)

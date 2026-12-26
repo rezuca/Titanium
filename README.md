@@ -227,3 +227,5 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_futex.ti`: Linux `futex(2)` operation codes (`WAIT`, `WAKE`, `REQUEUE`, `CMP_REQUEUE`, `WAKE_OP`) and `FUTEX_PRIVATE_FLAG` helpers.
 - `std_inotify.ti`: Linux `inotify(7)` watch event masks (`ACCESS`, `MODIFY`, `ATTRIB`, `CLOSE_WRITE`, `OPEN`, `MOVED_FROM`, `CREATE`, `DELETE`) and membership check.
 - Native bitwise & shift IR opcodes (`31=BAND`, `32=BOR`, `33=BXOR`, `34=SHL`, `35=SHR`) via `bit_and`, `bit_or`, `bit_xor`, `bit_shl`, `bit_shr` across IR VM, constant folding, DCE, liveness, and all 6 native backends (x86-64, ARM64, RISC-V 64, Wasm, Mach-O 64, PE32+).
+- Native unary `bit_not(x)` (`36=BNOT`) across IR VM, constant folding, DCE, liveness, and all 6 native backends.
+- `std_bitops.ti`: Hardware-accelerated bitwise helpers (`get`, `set`, `clear`, `toggle`, `is_pow2`, `clear_lowest`, `isolate_lowest`, `mask_low`, `popcnt`) built on IR opcodes `31`–`36`.

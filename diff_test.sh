@@ -2325,4 +2325,37 @@ if ! printf '%s\n' "$s42_flat" | grep -q -- "15 255 85 1024 128 136 238 102 1360
 fi
 echo "  PASS (native bitwise & shift IR opcodes 31..35)"
 
+# Smoke test for native BNOT (op 36) and std_bitops.ti
+cat std_bitops.ti > "$T/ti_step43_bitops_suite.ti"
+cat >> "$T/ti_step43_bitops_suite.ti" << 'TISRC'
+print(bit_not(0))
+print(bit_not(42))
+print(bop_get(10, 1))
+print(bop_get(10, 2))
+print(bop_set(8, 1))
+print(bop_clear(10, 1))
+print(bop_toggle(10, 0))
+print(bop_is_pow2(64))
+print(bop_is_pow2(65))
+print(bop_clear_lowest(12))
+print(bop_isolate_lowest(12))
+print(bop_mask_low(8))
+print(bop_popcnt(255))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step43_bitops_suite.ti" -o "$T/ti_step43_bitops_suite_elf"
+set +e
+s43_out="$("$T/ti_step43_bitops_suite_elf")"
+s43_rc=$?
+set -e
+if [ "$s43_rc" -ne 0 ]; then
+    echo "FAIL: ti_step43_bitops_suite_elf exited $s43_rc (stdout: '$s43_out')"
+    exit 1
+fi
+s43_flat="$(printf '%s\n' "$s43_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s43_flat" | grep -q -- "-1 -43 1 0 10 8 11 1 0 8 4 255 8"; then
+    echo "FAIL: ti_step43_bitops_suite_elf mismatch (expected '-1 -43 1 0 10 8 11 1 0 8 4 255 8', got '$s43_flat')"
+    exit 1
+fi
+echo "  PASS (native BNOT + std_bitops)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -470,6 +470,11 @@ while pass < 2 {
             emit_u8(code, cc, 72); emit_u8(code, cc, 211); emit_u8(code, cc, 248) // sar rax, cl
             x64_store_rax_off(code, cc, vreg_off(d))
             last_vreg = d
+        } else if op == 36 {
+            x64_load_rax_off(code, cc, vreg_off(a))
+            emit_u8(code, cc, 72); emit_u8(code, cc, 247); emit_u8(code, cc, 208) // not rax
+            x64_store_rax_off(code, cc, vreg_off(d))
+            last_vreg = d
         } else if op == 9 {
             x64_load_rax_off(code, cc, vreg_off(a))
             x64_load_rcx_off(code, cc, vreg_off(b))
