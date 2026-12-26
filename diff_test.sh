@@ -2254,4 +2254,42 @@ if ! printf '%s\n' "$s40_flat" | grep -q -- "1 2 4 2 32 1 1 0 3 6 7 9 1 0 1 2 1 
 fi
 echo "  PASS (std_mmap, std_rlimit, std_sched_pol)"
 
+# Smoke test for std_clone.ti, std_futex.ti, std_inotify.ti
+cat std_clone.ti std_futex.ti std_inotify.ti > "$T/ti_step41_suite.ti"
+cat >> "$T/ti_step41_suite.ti" << 'TISRC'
+print(cln_vm())
+print(cln_fs())
+print(cln_files())
+print(cln_sighand())
+print(cln_thread())
+print(cln_has_flag(cln_vm() + cln_files() + cln_thread(), cln_files()))
+print(ftx_wait())
+print(ftx_wake())
+print(ftx_requeue())
+print(ftx_private_flag())
+print(ftx_wait_private())
+print(ftx_wake_private())
+print(ino_access())
+print(ino_modify())
+print(ino_close_write())
+print(ino_create())
+print(ino_delete())
+print(ino_has_mask(ino_modify() + ino_create(), ino_create()))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step41_suite.ti" -o "$T/ti_step41_suite_elf"
+set +e
+s41_out="$("$T/ti_step41_suite_elf")"
+s41_rc=$?
+set -e
+if [ "$s41_rc" -ne 0 ]; then
+    echo "FAIL: ti_step41_suite_elf exited $s41_rc (stdout: '$s41_out')"
+    exit 1
+fi
+s41_flat="$(printf '%s\n' "$s41_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s41_flat" | grep -q -- "256 512 1024 2048 65536 1 0 1 3 128 128 129 1 2 8 256 512 1"; then
+    echo "FAIL: ti_step41_suite_elf mismatch (expected '256 512 1024 2048 65536 1 0 1 3 128 128 129 1 2 8 256 512 1', got '$s41_flat')"
+    exit 1
+fi
+echo "  PASS (std_clone, std_futex, std_inotify)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

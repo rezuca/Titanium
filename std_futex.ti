@@ -1,0 +1,37 @@
+// std_futex.ti — Freestanding Linux futex(2) operation codes and private-flag helpers (zero libc, IR-safe)
+
+fn ftx_wait() -> int {
+    return 0
+}
+
+fn ftx_wake() -> int {
+    return 1
+}
+
+fn ftx_requeue() -> int {
+    return 3
+}
+
+fn ftx_cmp_requeue() -> int {
+    return 4
+}
+
+fn ftx_wake_op() -> int {
+    return 5
+}
+
+fn ftx_private_flag() -> int {
+    return 128
+}
+
+fn ftx_clock_realtime() -> int {
+    return 256
+}
+
+fn ftx_wait_private() -> int {
+    return 128
+}
+
+fn ftx_wake_private() -> int {
+    return 129
+}

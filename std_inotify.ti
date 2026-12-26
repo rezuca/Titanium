@@ -1,0 +1,38 @@
+// std_inotify.ti — Freestanding Linux inotify(7) watch event masks and membership helper (zero libc, IR-safe)
+
+fn ino_access() -> int {
+    return 1
+}
+
+fn ino_modify() -> int {
+    return 2
+}
+
+fn ino_attrib() -> int {
+    return 4
+}
+
+fn ino_close_write() -> int {
+    return 8
+}
+
+fn ino_open() -> int {
+    return 32
+}
+
+fn ino_moved_from() -> int {
+    return 64
+}
+
+fn ino_create() -> int {
+    return 256
+}
+
+fn ino_delete() -> int {
+    return 512
+}
+
+fn ino_has_mask(events: int, mask: int) -> int {
+    if events < 0 or mask <= 0 { return 0 }
+    return (events / mask) % 2
+}

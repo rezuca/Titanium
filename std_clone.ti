@@ -1,0 +1,38 @@
+// std_clone.ti — Freestanding Linux clone(2) process/thread creation flags and membership helper (zero libc, IR-safe)
+
+fn cln_vm() -> int {
+    return 256
+}
+
+fn cln_fs() -> int {
+    return 512
+}
+
+fn cln_files() -> int {
+    return 1024
+}
+
+fn cln_sighand() -> int {
+    return 2048
+}
+
+fn cln_vfork() -> int {
+    return 16384
+}
+
+fn cln_thread() -> int {
+    return 65536
+}
+
+fn cln_parent_settid() -> int {
+    return 1048576
+}
+
+fn cln_child_cleartid() -> int {
+    return 2097152
+}
+
+fn cln_has_flag(flags: int, flag: int) -> int {
+    if flags < 0 or flag <= 0 { return 0 }
+    return (flags / flag) % 2
+}

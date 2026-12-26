@@ -223,3 +223,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_mmap.ti`: Linux `mmap(2)` protection/mapping flags (`PROT_*`, `MAP_*`), flag membership check, and 4K page-alignment predicate.
 - `std_rlimit.ti`: Linux `getrlimit`/`setrlimit` resource IDs (`CPU`, `FSIZE`, `DATA`, `STACK`, `CORE`, `NPROC`, `NOFILE`, `AS`) and limit check.
 - `std_sched_pol.ti`: Linux scheduling policies (`OTHER`, `FIFO`, `RR`, `BATCH`, `IDLE`, `DEADLINE`), realtime predicate, and nice/RT-priority validators.
+- `std_clone.ti`: Linux `clone(2)` process/thread creation flags (`VM`, `FS`, `FILES`, `SIGHAND`, `VFORK`, `THREAD`, `SETTID`/`CLEARTID`) and membership check.
+- `std_futex.ti`: Linux `futex(2)` operation codes (`WAIT`, `WAKE`, `REQUEUE`, `CMP_REQUEUE`, `WAKE_OP`) and `FUTEX_PRIVATE_FLAG` helpers.
+- `std_inotify.ti`: Linux `inotify(7)` watch event masks (`ACCESS`, `MODIFY`, `ATTRIB`, `CLOSE_WRITE`, `OPEN`, `MOVED_FROM`, `CREATE`, `DELETE`) and membership check.
