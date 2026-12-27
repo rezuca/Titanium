@@ -2749,4 +2749,38 @@ if ! printf '%s\n' "$s54_flat" | grep -q -- "2197175160 2987597299 4125564054 30
 fi
 echo "  PASS (std_crc32c, std_splitmix, std_base85)"
 
+# Smoke test for std_tea.ti, std_vlq.ti, std_parity.ti
+cat std_tea.ti std_vlq.ti std_parity.ti > "$T/ti_step55_suite.ti"
+cat >> "$T/ti_step55_suite.ti" << 'TISRC'
+let ct = tea_encrypt(19088743, 2309737967, 1, 2, 3, 4)
+print(tea_unpack_hi(ct))
+print(tea_unpack_lo(ct))
+let pt = tea_decrypt(ct, 1, 2, 3, 4)
+print(tea_unpack_hi(pt))
+print(tea_unpack_lo(pt))
+print(vlq_encode_u28(16383))
+print(vlq_decode_u28(vlq_encode_u28(1234567)))
+print(vlq_encoded_len(1234567))
+let p65 = parity_attach_even_u7(65)
+print(p65)
+print(parity_check_even_u8(p65))
+print(parity_lrc_u32(305419896))
+print(parity_xor_fold_u32(305419896))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step55_suite.ti" -o "$T/ti_step55_suite_elf"
+set +e
+s55_out="$("$T/ti_step55_suite_elf")"
+s55_rc=$?
+set -e
+if [ "$s55_rc" -ne 0 ]; then
+    echo "FAIL: ti_step55_suite_elf exited $s55_rc (stdout: '$s55_out')"
+    exit 1
+fi
+s55_flat="$(printf '%s\n' "$s55_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s55_flat" | grep -q -- "1040853560 2988007848 19088743 2309737967 32767 1234567 3 65 1 236 8"; then
+    echo "FAIL: ti_step55_suite_elf mismatch (expected '1040853560 2988007848 19088743 2309737967 32767 1234567 3 65 1 236 8', got '$s55_flat')"
+    exit 1
+fi
+echo "  PASS (std_tea, std_vlq, std_parity)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

@@ -1,0 +1,67 @@
+// std_tea.ti — Hardware-bitwise 32-round Tiny Encryption Algorithm (TEA) with 128-bit key
+
+fn tea_delta() -> int {
+    return 2654435769
+}
+
+fn tea_pack_pair(hi: int, lo: int) -> int {
+    return bit_or(bit_shl(bit_and(hi, 4294967295), 32), bit_and(lo, 4294967295))
+}
+
+fn tea_unpack_hi(packed: int) -> int {
+    return bit_and(bit_shr(packed, 32), 4294967295)
+}
+
+fn tea_unpack_lo(packed: int) -> int {
+    return bit_and(packed, 4294967295)
+}
+
+fn tea_encrypt(v0_in: int, v1_in: int, k0: int, k1: int, k2: int, k3: int) -> int {
+    let mut v0 = bit_and(v0_in, 4294967295)
+    let mut v1 = bit_and(v1_in, 4294967295)
+    let mut sum = 0
+    let delta = 2654435769
+    let kk0 = bit_and(k0, 4294967295)
+    let kk1 = bit_and(k1, 4294967295)
+    let kk2 = bit_and(k2, 4294967295)
+    let kk3 = bit_and(k3, 4294967295)
+    let mut i = 0
+    while i < 32 {
+        sum = bit_and(sum + delta, 4294967295)
+        let t0 = bit_and(bit_shl(v1, 4) + kk0, 4294967295)
+        let t1 = bit_and(v1 + sum, 4294967295)
+        let t2 = bit_and(bit_shr(v1, 5) + kk1, 4294967295)
+        v0 = bit_and(v0 + bit_xor(bit_xor(t0, t1), t2), 4294967295)
+        let u0 = bit_and(bit_shl(v0, 4) + kk2, 4294967295)
+        let u1 = bit_and(v0 + sum, 4294967295)
+        let u2 = bit_and(bit_shr(v0, 5) + kk3, 4294967295)
+        v1 = bit_and(v1 + bit_xor(bit_xor(u0, u1), u2), 4294967295)
+        i = i + 1
+    }
+    return tea_pack_pair(v0, v1)
+}
+
+fn tea_decrypt(ct: int, k0: int, k1: int, k2: int, k3: int) -> int {
+    let mut v0 = tea_unpack_hi(ct)
+    let mut v1 = tea_unpack_lo(ct)
+    let mut sum = 3337565984
+    let delta = 2654435769
+    let kk0 = bit_and(k0, 4294967295)
+    let kk1 = bit_and(k1, 4294967295)
+    let kk2 = bit_and(k2, 4294967295)
+    let kk3 = bit_and(k3, 4294967295)
+    let mut i = 0
+    while i < 32 {
+        let u0 = bit_and(bit_shl(v0, 4) + kk2, 4294967295)
+        let u1 = bit_and(v0 + sum, 4294967295)
+        let u2 = bit_and(bit_shr(v0, 5) + kk3, 4294967295)
+        v1 = bit_and(v1 - bit_xor(bit_xor(u0, u1), u2), 4294967295)
+        let t0 = bit_and(bit_shl(v1, 4) + kk0, 4294967295)
+        let t1 = bit_and(v1 + sum, 4294967295)
+        let t2 = bit_and(bit_shr(v1, 5) + kk1, 4294967295)
+        v0 = bit_and(v0 - bit_xor(bit_xor(t0, t1), t2), 4294967295)
+        sum = bit_and(sum - delta, 4294967295)
+        i = i + 1
+    }
+    return tea_pack_pair(v0, v1)
+}

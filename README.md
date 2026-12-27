@@ -262,3 +262,6 @@ Created by **Rishad Alam** ([`rezuca`](https://github.com/rezuca/Titanium)).
 - `std_crc32c.ti`: Hardware-accelerated CRC-32C (Castagnoli, reflected `0x82F63B78`) checksums.
 - `std_splitmix.ti`: Bijective 32-bit SplitMix integer mixer and exact modular inverse.
 - `std_base85.ti`: Ascii85 / Base85 framing, digit extraction, and ASCII validation helpers.
+- `std_tea.ti`: Hardware-bitwise 32-round Tiny Encryption Algorithm (TEA) 128-bit key block cipher.
+- `std_vlq.ti`: Big-endian MIDI/ASN.1 Variable-Length Quantity (VLQ) encoding and decoding helpers.
+- `std_parity.ti`: Hardware-bitwise even/odd parity, LRC, and XOR-fold checksum helpers.

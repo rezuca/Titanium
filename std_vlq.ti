@@ -1,0 +1,54 @@
+// std_vlq.ti — Big-endian MIDI/ASN.1 Variable-Length Quantity (VLQ) encoding and decoding helpers
+
+fn vlq_encoded_len(val: int) -> int {
+    let v = bit_and(val, 268435455)
+    if v < 128 { return 1 }
+    if v < 16384 { return 2 }
+    if v < 2097152 { return 3 }
+    return 4
+}
+
+fn vlq_encode_u28(val: int) -> int {
+    // Returns big-endian VLQ bytes packed with MSB byte in lowest byte position (LSB-first stream order)
+    let mut v = bit_and(val, 268435455)
+    let mut buf = bit_and(v, 127)
+    let mut n = 1
+    v = bit_shr(v, 7)
+    while v > 0 {
+        buf = bit_or(bit_shl(buf, 8), bit_or(bit_and(v, 127), 128))
+        v = bit_shr(v, 7)
+        n = n + 1
+    }
+    return buf
+}
+
+fn vlq_decode_u28(packed: int) -> int {
+    let mut p = packed
+    let mut out = 0
+    let mut i = 0
+    while i < 4 {
+        let b = bit_and(p, 255)
+        out = bit_or(bit_shl(out, 7), bit_and(b, 127))
+        if bit_and(b, 128) == 0 {
+            return out
+        }
+        p = bit_shr(p, 8)
+        i = i + 1
+    }
+    return out
+}
+
+fn vlq_is_continuation(byte_val: int) -> int {
+    if bit_and(byte_val, 128) != 0 { return 1 }
+    return 0
+}
+
+fn vlq_byte_at(packed: int, idx: int) -> int {
+    if idx < 0 { return 0 }
+    if idx > 3 { return 0 }
+    return bit_and(bit_shr(packed, idx * 8), 255)
+}
+
+fn vlq_max_u28() -> int {
+    return 268435455
+}
