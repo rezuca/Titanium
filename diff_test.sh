@@ -2719,4 +2719,34 @@ if ! printf '%s\n' "$s53_flat" | grep -q -- "7 28 41 46947589 4035584688 6867749
 fi
 echo "  PASS (std_crc8, std_xxh32, std_slip)"
 
+# Smoke test for std_crc32c.ti, std_splitmix.ti, std_base85.ti
+cat std_crc32c.ti std_splitmix.ti std_base85.ti > "$T/ti_step54_suite.ti"
+cat >> "$T/ti_step54_suite.ti" << 'TISRC'
+print(crc32c_poly_ref())
+print(crc32c_finalize(crc32c_u32_le(crc32c_init(), 305419896)))
+let sh = smix_hash32(305419896)
+print(sh)
+print(smix_unhash32(sh))
+print(smix_next_u32(42))
+print(b85_encode_digit_char(b85_digit(1298230816, 0)))
+print(b85_encode_digit_char(b85_digit(1298230816, 4)))
+print(b85_encoded_len(4))
+print(b85_is_all_zero_word(0))
+TISRC
+./bin/ti-cli ir-build --target "$TARGET" "$T/ti_step54_suite.ti" -o "$T/ti_step54_suite_elf"
+set +e
+s54_out="$("$T/ti_step54_suite_elf")"
+s54_rc=$?
+set -e
+if [ "$s54_rc" -ne 0 ]; then
+    echo "FAIL: ti_step54_suite_elf exited $s54_rc (stdout: '$s54_out')"
+    exit 1
+fi
+s54_flat="$(printf '%s\n' "$s54_out" | tr '\n' ' ')"
+if ! printf '%s\n' "$s54_flat" | grep -q -- "2197175160 2987597299 4125564054 305419896 3997597525 57 94 5 1"; then
+    echo "FAIL: ti_step54_suite_elf mismatch (expected '2197175160 2987597299 4125564054 305419896 3997597525 57 94 5 1', got '$s54_flat')"
+    exit 1
+fi
+echo "  PASS (std_crc32c, std_splitmix, std_base85)"
+
 echo "=== ALL DIFFERENTIAL & REPRODUCIBILITY CHECKS PASSED ==="

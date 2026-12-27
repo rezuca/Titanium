@@ -1,0 +1,43 @@
+// std_splitmix.ti — Bijective 32-bit SplitMix integer mixer and exact inverse (signed-64-safe)
+
+fn smix_mul32(a: int, b: int) -> int {
+    let x = bit_and(a, 4294967295)
+    let y = bit_and(b, 4294967295)
+    let xlo = bit_and(x, 65535)
+    let xhi = bit_shr(x, 16)
+    let ylo = bit_and(y, 65535)
+    let yhi = bit_shr(y, 16)
+    let lo = xlo * ylo
+    let mid = bit_and(xlo * yhi + xhi * ylo, 65535)
+    return bit_and(lo + bit_shl(mid, 16), 4294967295)
+}
+
+fn smix_step_state(state: int) -> int {
+    return bit_and(state + 2654435769, 4294967295)
+}
+
+fn smix_hash32(x: int) -> int {
+    let mut z = bit_and(x, 4294967295)
+    z = smix_mul32(bit_xor(z, bit_shr(z, 16)), 2146121005)
+    z = smix_mul32(bit_xor(z, bit_shr(z, 15)), 2221713035)
+    z = bit_xor(z, bit_shr(z, 16))
+    return bit_and(z, 4294967295)
+}
+
+fn smix_unhash32(h: int) -> int {
+    let mut z = bit_and(h, 4294967295)
+    z = bit_xor(z, bit_shr(z, 16))
+    z = smix_mul32(z, 1124208931)
+    z = bit_xor(z, bit_xor(bit_shr(z, 15), bit_shr(z, 30)))
+    z = smix_mul32(z, 493478565)
+    z = bit_xor(z, bit_shr(z, 16))
+    return bit_and(z, 4294967295)
+}
+
+fn smix_next_u32(state: int) -> int {
+    return smix_hash32(smix_step_state(state))
+}
+
+fn smix_next_byte(state: int) -> int {
+    return bit_and(bit_shr(smix_next_u32(state), 24), 255)
+}

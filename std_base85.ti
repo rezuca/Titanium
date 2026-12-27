@@ -1,0 +1,51 @@
+// std_base85.ti — Ascii85 / Base85 framing, digit extraction, and ASCII validation helpers
+
+fn b85_radix() -> int {
+    return 85
+}
+
+fn b85_encoded_len(byte_len: int) -> int {
+    if byte_len <= 0 { return 0 }
+    let full = byte_len / 4
+    let rem = byte_len % 4
+    if rem == 0 { return full * 5 }
+    return (full * 5) + rem + 1
+}
+
+fn b85_decoded_len(char_len: int) -> int {
+    if char_len <= 0 { return 0 }
+    let full = char_len / 5
+    let rem = char_len % 5
+    if rem == 0 { return full * 4 }
+    if rem == 1 { return full * 4 }
+    return (full * 4) + rem - 1
+}
+
+fn b85_is_all_zero_word(word: int) -> int {
+    if bit_and(word, 4294967295) == 0 { return 1 }
+    return 0
+}
+
+fn b85_digit(word: int, idx: int) -> int {
+    // idx 0 is most-significant base-85 digit (word / 85^4), idx 4 is LSB (word % 85)
+    let w = bit_and(word, 4294967295)
+    if idx == 0 { return (w / 52200625) % 85 }
+    if idx == 1 { return (w / 614125) % 85 }
+    if idx == 2 { return (w / 7225) % 85 }
+    if idx == 3 { return (w / 85) % 85 }
+    if idx == 4 { return w % 85 }
+    return 0
+}
+
+fn b85_encode_digit_char(d: int) -> int {
+    if d < 0 { return 33 }
+    if d > 84 { return 117 }
+    return d + 33
+}
+
+fn b85_decode_char_digit(ch: int) -> int {
+    let c = bit_and(ch, 255)
+    if c < 33 { return -1 }
+    if c > 117 { return -1 }
+    return c - 33
+}

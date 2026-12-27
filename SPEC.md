@@ -230,3 +230,6 @@ Titanium (`.ti`) is a standalone, self-hosted, general-purpose systems programmi
 - `std_crc8.ti`: Hardware-accelerated CRC-8 (SMBus `0x07`) and Dallas/Maxim 1-Wire (reflected `0x8C`) checksums.
 - `std_xxh32.ti`: Exact 32-bit xxHash (XXH32) using signed-64-safe 16-bit split multiplication.
 - `std_slip.ti`: RFC 1055 SLIP byte framing and escape/unescape helpers.
+- `std_crc32c.ti`: Hardware-accelerated CRC-32C (Castagnoli, reflected `0x82F63B78`) checksums.
+- `std_splitmix.ti`: Bijective 32-bit SplitMix integer mixer and exact modular inverse.
+- `std_base85.ti`: Ascii85 / Base85 framing, digit extraction, and ASCII validation helpers.

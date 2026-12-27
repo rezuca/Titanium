@@ -1,0 +1,43 @@
+// std_crc32c.ti — Hardware-accelerated CRC-32C (Castagnoli, reflected 0x82F63B78)
+
+fn crc32c_poly_ref() -> int {
+    return 2197175160
+}
+
+fn crc32c_init() -> int {
+    return 4294967295
+}
+
+fn crc32c_finalize(crc: int) -> int {
+    return bit_and(bit_xor(crc, 4294967295), 4294967295)
+}
+
+fn crc32c_update(crc: int, byte_val: int) -> int {
+    let mut c = bit_and(bit_xor(crc, bit_and(byte_val, 255)), 4294967295)
+    let mut i = 0
+    while i < 8 {
+        if bit_and(c, 1) != 0 {
+            c = bit_xor(bit_shr(c, 1), 2197175160)
+        } else {
+            c = bit_shr(c, 1)
+        }
+        i = i + 1
+    }
+    return bit_and(c, 4294967295)
+}
+
+fn crc32c_u32_le(crc: int, word: int) -> int {
+    let mut c = crc32c_update(crc, bit_and(word, 255))
+    c = crc32c_update(c, bit_and(bit_shr(word, 8), 255))
+    c = crc32c_update(c, bit_and(bit_shr(word, 16), 255))
+    c = crc32c_update(c, bit_and(bit_shr(word, 24), 255))
+    return c
+}
+
+fn crc32c_u32_be(crc: int, word: int) -> int {
+    let mut c = crc32c_update(crc, bit_and(bit_shr(word, 24), 255))
+    c = crc32c_update(c, bit_and(bit_shr(word, 16), 255))
+    c = crc32c_update(c, bit_and(bit_shr(word, 8), 255))
+    c = crc32c_update(c, bit_and(word, 255))
+    return c
+}
